@@ -1,6 +1,4 @@
-// Chapter-splitting core shared by scripts/split-book.mjs (CLI) and the
-// /admin upload page. Pure functions over strings — no I/O, no Node APIs —
-// so the two paths can never drift.
+// TXT chapter splitting shared by the browser uploader and scripts/publish-book.mjs.
 
 export const DEFAULT_PATTERN =
   "^\\s*(?:第\\s*[0-9〇零一二三四五六七八九十百千万萬两兩]+\\s*[章节節回卷部篇集话話]" +
@@ -180,25 +178,40 @@ export function splitTextIntoPieces(text, opts = {}) {
 
   const re = new RegExp(pattern);
   const marks = [];
+  const lines = text.split("\n");
+  let repaired = false;
   let off = 0;
-  for (const line of text.split("\n")) {
-    const t = line.trim();
-    // a line with a full stop is a sentence, not a heading (chapter titles may
-    // contain ，/、 but never 。)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let t = line.trim();
+    const gap = t.indexOf("　　");
+    // A named heading followed by a paragraph indent can survive a lost newline.
+    if (gap > 0 && gap <= MAX_HEADING_LEN && /(?:[。！？]|……)[」』”’）】]*$/.test(t.slice(gap))) {
+      const title = t.slice(0, gap).trimEnd();
+      const prefix = !title.includes("。") && re.exec(title);
+      if (prefix && prefix[0].length < title.length) {
+        const cut = line.indexOf(t) + gap;
+        lines[i] = line.slice(0, cut) + "\n" + line.slice(cut);
+        repaired = true;
+        t = title;
+      }
+    }
     if (t && t.length <= MAX_HEADING_LEN && !t.includes("。") && re.test(t))
       marks.push({ off, title: spaceHeading(t) });
-    off += line.length + 1;
+    off += lines[i].length + 1;
   }
+  const splitText = repaired ? lines.join("\n") : text;
 
   // two heading lines with no body between them are a source artifact (e.g.
   // the chapter number repeated under the real title) — keep the first
   for (let i = marks.length - 1; i > 0; i--) {
-    const between = text.slice(marks[i - 1].off, marks[i].off).split("\n").slice(1);
+    const between = splitText.slice(marks[i - 1].off, marks[i].off).split("\n").slice(1);
     if (!between.join("").trim()) marks.splice(i, 1);
   }
 
   let chapters = [];
   if (marks.length >= 3) {
+    text = splitText;
     if (marks[0].off > 0 && text.slice(0, marks[0].off).trim()) {
       chapters.push({ title: "前言", start: 0, end: marks[0].off });
     }

@@ -1,6 +1,4 @@
-// A book file (TXT or EPUB) -> pieces ready for piecesToEntries. Shared by the
-// browser uploader and scripts/publish-book.mjs; the caller supplies the unzip
-// step (fflate's unzipSync) because the two import it from different places.
+// The browser supplies EPUB decompression. The CLI also uses decodeText.
 
 import { parseEpub } from "./epub-core.mjs";
 import { splitTextIntoPieces } from "./split-core.mjs";
