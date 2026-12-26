@@ -17,33 +17,27 @@
 // `res ?? cached ?? net` in each handler): with no cached copy the handler
 // still waits the network out, because there is nothing else to serve. That
 // is what makes a cap this short safe — one second of patience is the most
-// a re-open can cost, and a build that lost the race arrives on the next
-// one (checkVersion in app.js is what makes that visible).
+// a re-open can cost, and a build that lost the race arrives on the next one.
 
-// NOTE: fonts, icons and the OpenCC dictionary (/vendor/opencc-cn2t.js, the
-// reader's cn→tw for a Simplified online book) are served cache-first out of
-// this cache and their URLs are unversioned — bump the shell version
-// whenever any of them changes, or installed devices keep the old asset
-// forever.
-const SHELL = "dogear-shell-v79"; // v79: online position from the server's sentence marks
+// NOTE: fonts and icons are served cache-first out of this cache and their
+// URLs are unversioned — bump the shell version whenever any of them changes,
+// or installed devices keep the old asset forever.
+const SHELL = "dogear-shell-v80";
 // The offline TTS engine's big binaries live in their own dogear-wasmtts cache
-// (the synth worker's) and ort's wasm in dogear-wasmtts-rt (above), but every
-// same-origin file the engine loads by URL rides the shell: the worker
-// script itself, the scripts it importScripts (ort's UMD, lamejs, the engine
-// modules), ort's loader glue, the kaldifst wasm, the runtime profile. Without
-// these, the first init on a device that has gone offline since would fetch
-// them from a dead network and fail into the online engine, holding a
-// complete voice pack it could not use. All are unversioned like the fonts
-// (the runtime scripts carry their version in the name, but the pin moves
-// them all the same): bump SHELL when the wasmtts pin moves.
+// (the synth worker's), but every same-origin file the engine loads by URL
+// rides the shell: the worker script itself, the scripts it importScripts
+// (ort's UMD, lamejs, the engine modules), ort's loader glue, the kaldifst
+// wasm, the runtime profile. Without these, the first init on a device that
+// has gone offline since would fetch them from a dead network and fail into
+// the online engine, holding a complete voice pack it could not use. All are
+// unversioned like the fonts (the runtime scripts carry their version in the
+// name, but the pin moves them all the same): bump SHELL when the wasmtts pin
+// moves.
 //
 // This list is a hand copy of what wasm-tts.mjs and the vendored engine
 // need, because a classic service worker cannot import the modules that
-// know — so it drifts, and it has drifted twice. scripts/test-shell-policy.mjs
-// is the answer: it derives the list from wasm-tts.mjs's imports and from
-// what vendor.mjs put under public/vendor/wasmtts/, fails if one is missing
-// here, and fails again if this list changes without SHELL moving.
-const SHELL_ASSETS = ["/", "/app.css", "/boot.js", "/i18n.js", "/app.js", "/player.mjs", "/tts-core.mjs", "/wasm-tts.mjs", "/vendor/wasmtts/continuous-stream-player.mjs", "/vendor/wasmtts/kaldifst-normalizer.js", "/vendor/wasmtts/lamejs-1.2.1.min.js", "/vendor/wasmtts/matcha-assets.json", "/vendor/wasmtts/matcha-engine.js", "/vendor/wasmtts/matcha-frontend.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.wasm", "/vendor/wasmtts/matcha-lexicon.meta.json", "/vendor/wasmtts/matcha-producer.mjs", "/vendor/wasmtts/matcha-profile.runtime.json", "/vendor/wasmtts/matcha-synthesis.js", "/vendor/wasmtts/matcha-taiwan-profile.js", "/vendor/wasmtts/matcha-worker.js", "/vendor/wasmtts/ort-1.27.0-wasm-simd-threaded.mjs", "/vendor/wasmtts/ort-1.27.0-wasm.min.js", "/vendor/wasmtts/pack-manifest.mjs", "/manifest.webmanifest"];
+// know — so check it against public/vendor/wasmtts/ when the pin moves.
+const SHELL_ASSETS = ["/", "/app.css", "/i18n.js", "/app.js", "/player.mjs", "/tts-core.mjs", "/wasm-tts.mjs", "/vendor/wasmtts/continuous-stream-player.mjs", "/vendor/wasmtts/kaldifst-normalizer.js", "/vendor/wasmtts/lamejs-1.2.1.min.js", "/vendor/wasmtts/matcha-assets.json", "/vendor/wasmtts/matcha-engine.js", "/vendor/wasmtts/matcha-frontend.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.wasm", "/vendor/wasmtts/matcha-lexicon.meta.json", "/vendor/wasmtts/matcha-producer.mjs", "/vendor/wasmtts/matcha-profile.runtime.json", "/vendor/wasmtts/matcha-synthesis.js", "/vendor/wasmtts/matcha-taiwan-profile.js", "/vendor/wasmtts/matcha-worker.js", "/vendor/wasmtts/ort-1.27.0-wasm-simd-threaded.mjs", "/vendor/wasmtts/ort-1.27.0-wasm.min.js", "/vendor/wasmtts/pack-manifest.mjs", "/manifest.webmanifest"];
 const NET_MS = 1000; // mirrors NET_MS in app.js — the same line, drawn twice
 
 self.addEventListener("install", (e) => {
@@ -55,8 +49,7 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
       for (const k of await caches.keys())
-        // "bw-shell-" is what this cache was called before the rename
-        if ((k.startsWith("dogear-shell-") || k.startsWith("bw-shell-")) && k !== SHELL) await caches.delete(k);
+        if (k.startsWith("dogear-shell-") && k !== SHELL) await caches.delete(k);
       await self.clients.claim();
     })(),
   );
@@ -82,8 +75,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
-  if (url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/icons/")
-    || url.pathname.startsWith("/vendor/opencc")) {
+  if (url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/icons/")) {
     e.respondWith(assetFetch(e.request));
     return;
   }
@@ -112,10 +104,8 @@ async function cacheFirst(req) {
   return (await caches.match(req)) ?? fetch(req);
 }
 
-// fonts, PWA icons and the OpenCC dictionary are immutable: serve from
-// cache, fill on first fetch (kept out of SHELL_ASSETS so a slow 6 MB font
-// can't fail SW install, and so a phone that never opens a hans book never
-// downloads the dictionary)
+// fonts and PWA icons are immutable: serve from cache, fill on first fetch
+// (kept out of SHELL_ASSETS so a slow font can't fail SW install)
 async function assetFetch(req) {
   const hit = await caches.match(req);
   if (hit) return hit;
@@ -126,24 +116,12 @@ async function assetFetch(req) {
 
 // reader routes are all the same SPA shell — offline, any of them serves "/",
 // and "/" itself now resumes the open book, so it is the navigation an
-// installed phone makes on every reopen. Only "/" may refresh the cached
-// copy: /admin is a DIFFERENT document served by the worker and must never
-// be stored as the shell.
-// Navigations the reader cannot route must never fall back to the cached
-// shell: /wasmtest on a slow link came back as the SPA, which read the path
-// as a book slug — 「沒有名為《wasmtest》的書」 (owner report, 2026-08-15).
-// These documents wait for the real network instead: slow stays slow,
-// offline fails as itself. The slug half of this list is RESERVED_SLUGS in
-// split-core.mjs.
-const OWN_DOCS = ["/admin", "/wasmtest", "/speechtest", "/vhtest", "/pgtest", "/scrolltest", "/pagedtest"];
-
+// installed phone makes on every reopen. Only "/" refreshes the cached copy.
 async function navFetch(e) {
-  const path = new URL(e.request.url).pathname;
-  const { res, net } = await timedNetwork(e, path === "/"
+  const { res, net } = await timedNetwork(e, new URL(e.request.url).pathname === "/"
     ? (copy) => caches.open(SHELL).then((c) => c.put("/", copy))
     : null);
-  if (res) return res;
-  return OWN_DOCS.includes(path) ? net : (await caches.match("/")) ?? net;
+  return res ?? (await caches.match("/")) ?? net;
 }
 
 async function shellFetch(e) {
@@ -151,93 +129,6 @@ async function shellFetch(e) {
     caches.open(SHELL).then((c) => c.put(e.request, copy)));
   return res ?? (await caches.match(e.request)) ?? net;
 }
-
-// A breadcrumb to the testlog table, one row per push. The service worker
-// is the ONLY place that can say whether a push the push service accepted
-// actually reached this device — there is no console to read on an iPhone,
-// and the page is usually not even running when a push lands. It earned its
-// keep immediately: "系統列出 2 則" is what proved iOS had DELIVERED two
-// notifications and was suppressing them for 專注模式, rather than the app
-// failing to send. Read it back with /api/testlog?page=push.
-function swlog(data) {
-  return fetch("/api/testlog", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ page: "push", device: "sw", data: `${SHELL} ${data}` }),
-  }).catch(() => {});
-}
-
-// lets the page ask which service worker is actually in charge: an old
-// cached SW simply never answers, which is itself the diagnosis
-self.addEventListener("message", (e) => {
-  if (e.data !== "version") return;
-  const reply = { sw: SHELL };
-  if (e.ports?.[0]) e.ports[0].postMessage(reply);
-  else e.source?.postMessage(reply);
-});
-
-// Web Push: 新書上架 (pushNewBook) and 新版本已上線 (announceSelf, off the
-// worker's cron), both in the worker. Nothing here is per-kind — the payload carries the title, body
-// and tap target — so a new kind of announcement needs no service worker
-// change, and therefore no SHELL bump to reach installed phones. iOS requires
-// every push event to show a notification: no silent pushes, no quiet badge.
-self.addEventListener("push", (e) => {
-  let d = {};
-  let parsed = "json";
-  try {
-    d = e.data?.json() ?? {};
-  } catch {
-    parsed = "opaque:" + (e.data?.text?.() ?? "").slice(0, 40);
-  }
-  e.waitUntil((async () => {
-    let shown = "ok";
-    try {
-      await self.registration.showNotification(d.title ?? "dogear", {
-        body: d.body ?? "",
-        data: { url: d.url ?? "/" },
-      });
-    } catch (err) {
-      shown = "showNotification 失敗 " + (err?.name ?? "") + " " + (err?.message ?? err);
-    }
-    let listed = -1;
-    try { listed = (await self.registration.getNotifications()).length; } catch { /* iOS may not list */ }
-    const badged = await setBadge(listed);
-    await swlog(`收到推播 "${d.title ?? "?"}" (${parsed}) → ${shown}；系統列出 ${listed} 則；${badged}`);
-  })());
-});
-
-// The red dot on the app icon is NOT a side effect of showing a notification —
-// on iOS the app has to ask for it, through the Badging API, and only an
-// installed (Home Screen) app with notification permission gets one. The count
-// is however many of our notifications the registration still HOLDS — not the
-// tray: iOS keeps user-swept notifications in this list, and only close()
-// removes them, which is why the page closes every notification when the app
-// opens (clearNews in app.js). When iOS won't say (getNotifications
-// unsupported), one push means at least one unread. Reported into the push
-// log because a phone is the only place this can be observed and there is no
-// console on it.
-async function setBadge(listed) {
-  const n = listed > 0 ? listed : 1;
-  if (!self.navigator?.setAppBadge) return "無 badge API";
-  try {
-    await self.navigator.setAppBadge(n);
-    return `badge ${n}`;
-  } catch (err) {
-    return "setAppBadge 失敗 " + (err?.name ?? "") + " " + (err?.message ?? err);
-  }
-}
-
-self.addEventListener("notificationclick", (e) => {
-  e.notification.close();
-  e.waitUntil((async () => {
-    // opening the app is what marks the news read (the page clears it too, for
-    // the case where the app is opened from the Home Screen instead)
-    try { await self.navigator?.clearAppBadge?.(); } catch { /* not installed */ }
-    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (wins[0]) return wins[0].focus();
-    return self.clients.openWindow(e.notification.data?.url ?? "/");
-  })());
-});
 
 // fresh manifest when online; keep the offline copy current if the book has
 // an offline cache (created by the page when the toggle is on)

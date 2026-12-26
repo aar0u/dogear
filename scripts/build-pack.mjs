@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 // Assemble the offline-TTS voice pack (the files /api/wasmtts/* serves) from
 // the upstream sources the wasmtts pin names, verifying size and SHA-256 of
-// every file. The output folder is what you upload as your own GitHub release:
+// every file.
 //
 //   node scripts/build-pack.mjs [outDir]          (default: dist/pack)
-//   gh release create wasmtts-pack dist/pack/* --repo <you>/<repo>
-//   wrangler secret put WASMTTS_RELEASE    # https://github.com/<you>/<repo>/releases/download/wasmtts-pack/
 //
-// Run `pnpm run vendor` first: the pack list comes from the pinned wasmtts
-// engine, and the compiled lexicon and ort's wasm are copied from it.
+// .github/workflows/voice-pack.yml runs this and uploads the folder to the
+// `voice-pack` release that WASMTTS_RELEASE in wrangler.jsonc points at.
 
 import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

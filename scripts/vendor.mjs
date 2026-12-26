@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Populate public/vendor/ (gitignored) from the pins: the browser bundles the
-// /admin page uses from the pinned npm packages, and the offline TTS engine
+// Populate public/vendor/ (gitignored) from the pins: the zip library the
+// upload screen uses from the pinned npm package, and the offline TTS engine
 // from the pinned wasmtts release tarball. Runs automatically before
 // `pnpm run dev` and `pnpm run deploy`, so the served assets always match
 // package.json — Renovate bumps a version, the next deploy ships it.
@@ -12,22 +12,15 @@ import { ensureEngine, packEntries, pinnedTag, readAssets, root, runtimeScripts,
 const outDir = join(root, "public", "vendor");
 
 const BUNDLES = [
-  // simplified→traditional only (1.0MB); the full bi-directional bundle is not needed
-  { pkg: "opencc-js", src: "dist/esm/cn2t.js", dst: "opencc-cn2t.js" },
   { pkg: "fflate", src: "esm/browser.js", dst: "fflate.js" },
-  // The JS applier for sherpa's rule FSTs — the node tests' oracle for the
-  // real kaldifst wasm (scripts/test-matcha-fst.mjs), from the wasmtts git
-  // tree: never served to a page, so it lives beside the bundles, not under
-  // wasmtts/ (everything there rides the service worker shell).
-  { pkg: "wasmtts", src: "platform/matcha-fst.js", dst: "matcha-fst.js" },
 ];
 
 // The engine files the tarball ships that the reader serves same-origin under
-// /vendor/wasmtts/ (all ride the service worker shell — test-shell-policy.mjs
-// derives the list from the same names). NOT the compiled lexicon: 2.3 MB
+// /vendor/wasmtts/ (all ride the service worker shell; keep SHELL_ASSETS in
+// public/sw.js in step). NOT the compiled lexicon: 2.3 MB
 // under a content-hashed packName is a pack file, served by /api/wasmtts from
 // the assets release and cached by the synth worker like a model.
-export const ENGINE_FILES = [
+const ENGINE_FILES = [
   "matcha-engine.js", "matcha-worker.js", "matcha-producer.mjs", "continuous-stream-player.mjs",
   "matcha-frontend.js", "matcha-taiwan-profile.js", "matcha-synthesis.js", "kaldifst-normalizer.js",
   "matcha-kaldifst-normalizer.js", "matcha-kaldifst-normalizer.wasm",
@@ -76,7 +69,7 @@ for (const r of runtime) {
 // definition (the pin's own words, no name written here) and the flat list
 // of release-served names /api/wasmtts may answer for. wasm-tts.mjs builds
 // the synth worker's config from ASSETS; src/worker.js allowlists PACK_NAMES;
-// sync-wasmtts-assets.mjs keeps the release in step with the same list.
+// build-pack.mjs fills the release from the same list.
 const entries = packEntries(assets, engine);
 const packNames = entries.map((e) => e.name);
 writeFileSync(join(outDir, "wasmtts", "pack-manifest.mjs"),

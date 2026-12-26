@@ -8,7 +8,7 @@ import { parseBook } from "../public/import-core.mjs";
 const page = (body) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>\n${body}\n</body></html>`;
 const epub = zipSync({
   "META-INF/container.xml": strToU8(`<container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`),
-  "OEBPS/content.opf": strToU8(`<package><metadata xmlns:dc="x"><dc:title>测试&amp;书</dc:title><dc:creator>某人</dc:creator></metadata>
+  "OEBPS/content.opf": strToU8(`<package><metadata xmlns:dc="x"><dc:title>测试&amp;书</dc:title><dc:creator>某人</dc:creator><meta name="cover" content="img"/></metadata>
     <manifest>
       <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
       <item id="cover" href="cover.html" media-type="application/xhtml+xml"/>
@@ -23,6 +23,7 @@ const epub = zipSync({
     <navPoint><navLabel><text>第一章 开始</text></navLabel><content src="text/c1.html"/></navPoint>
     <navPoint><navLabel><text>第二章 继续</text></navLabel><content src="text/c2.html#a"/></navPoint>
   </navMap></ncx>`),
+  "OEBPS/cover.jpg": strToU8("image bytes"),
   "OEBPS/cover.html": strToU8(page(`<img src="cover.jpg"/>`)),
   "OEBPS/book-toc.html": strToU8(page(`<h2>目录</h2>` + Array.from({ length: 12 }, (_, i) => `<p><a href="text/c1.html">章${i}</a></p>`).join(""))),
   "OEBPS/text/c1.html": strToU8(page(`<h2 id="title">第一章开始</h2>\n<p class="a">　　他说：&ldquo;你好&rdquo;。&amp;</p>\n<p>第二段<br/>换行</p>`)),
@@ -34,6 +35,7 @@ const book = parseEpub(unzipSync(epub));
 
 assert.equal(book.title, "测试&书");
 assert.equal(book.author, "某人");
+assert.deepEqual(book.cover, strToU8("image bytes"));
 assert.equal(book.chapters.length, 2, "cover, contents page and the heading-only page are skipped");
 
 const [c1, c2] = book.chapters;

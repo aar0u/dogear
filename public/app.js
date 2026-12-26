@@ -19,11 +19,6 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-// stamped by deploy.sh at deploy time; "dev" means an unstamped local build.
-// Lives inside app.js so it always names the shell actually running, even
-// when the service worker served a cached copy.
-const BUILD = "dev";
-
 // ---------- the network cap ----------
 //
 // A dying cellular connection does not FAIL fetches, it hangs them for 60+ s.
@@ -264,8 +259,7 @@ const state = {
   idx: 0,
   off: 0,           // char offset within the current chapter file
   loading: true,    // chapter open in flight (or failed) — parks tap paging
-  cache: new Map(), // chapter file -> text (converted, for a hans book)
-  hant: null,       // OpenCC cn→tw when the open book is Simplified, else null
+  cache: new Map(), // chapter file -> text
   dirty: false,
   lastSaved: null,
   syncTimer: 0,
@@ -276,46 +270,11 @@ let syncState = "ok"; // ok | pending | sending | err
 // ---------- boot / routing ----------
 
 applySettings();
-console.log("dogear build " + BUILD); // visible on any route via remote inspector
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // installed app: ask for durable storage up front — the shell + font caches
 // deserve evict-last even before any offline book (the offline toggle also
 // calls persistStorage, so browser-tab reading is covered there)
 if (isStandalone()) persistStorage();
-// re-assert this device's push subscription (see healPush): the refresh
-// button and a reinstall both invalidate it behind the user's back
-healPush();
-// the app icon badge has two writers: the service worker when a 新書上架
-// push lands, and checkVersion below while an update sits unapplied.
-// Looking at the app is what marks a push read — including switching back
-// to an app that was already open, which is how iOS multitasking usually
-// goes; checkVersion re-asserts its dot right after this clear for as long
-// as the update is still pending.
-//
-// Marking read takes CLOSING the notifications, not just clearing the
-// badge. iOS keeps every shown notification in the SW registration's store
-// even after the user sweeps the notification center clean (measured on
-// the owner's phone: a swept tray still answered getNotifications with 6,
-// unchanged ten minutes later), and setBadge in sw.js counts that store on
-// the next push — uncounted ghosts would re-inflate the badge forever.
-// close() is the one removal WebKit honors from us.
-const clearBadge = () => navigator.clearAppBadge?.().catch(() => {});
-const clearNews = async () => {
-  clearBadge();
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    for (const n of (await reg?.getNotifications()) ?? []) n.close();
-  } catch { /* no SW or no permission: nothing was ever shown to close */ }
-};
-clearNews();
-addEventListener("visibilitychange", () => document.hidden || clearNews());
-// a deploy while the app sits open on a phone: the shell is network-first,
-// so the update is one reload away — this only makes its ARRIVAL visible.
-// Checked on open and whenever the app comes back to the foreground (how
-// an installed PWA mostly lives); answered with a dismissible note, never
-// a forced reload — the reader may be mid-sentence.
-checkVersion();
-addEventListener("visibilitychange", () => document.hidden || checkVersion());
 
 // ---------- static chrome (the markup lives in index.html) ----------
 
@@ -324,31 +283,6 @@ addEventListener("visibilitychange", () => document.hidden || checkVersion());
 applyI18n();
 
 $("#staleRetry").onclick = () => renderLibrary();
-// 版本紀錄: the update pill's notes vanish once the reload lands (a reader is
-// never told about what they are already running), so the shelf keeps a door
-// to the same ledger. Refetched on every open — the tap IS the refresh.
-$("#relnotesBtn").onclick = () => {
-  const panel = $("#relnotesPanel");
-  panel.hidden = !panel.hidden;
-  if (!panel.hidden) paintRelnotes(panel);
-};
-async function paintRelnotes(panel) {
-  panel.replaceChildren(el("p", {}, t("lib.loading")));
-  let releases = [];
-  try {
-    const res = await fetch("/releases.json", {
-      cache: "no-store", signal: AbortSignal.timeout(4000),
-    });
-    if (res.ok) releases = (await res.json()).releases ?? [];
-  } catch { /* offline or slow: the empty line below is the honest answer */ }
-  // releases.json already holds only note-bearing releases, newest first —
-  // one line per note, the (repeating) date kept quiet at the front
-  panel.replaceChildren(releases.length
-    ? el("ul", { class: "notelist" }, releases.flatMap((r) =>
-        (r.notes ?? []).map((n) => el("li", {},
-          el("span", { class: "muted" }, `${r.date ?? ""} `), n))))
-    : el("p", {}, t("lib.relnotesNone")));
-}
 $("#changeKeyBtn").onclick = async () => {
   // switching identities means presenting a different KEY — an id is no
   // longer taken at a device's word. adoptKey does the settings-timestamp
@@ -362,8 +296,6 @@ $("#changeKeyBtn").onclick = async () => {
     alert(t("auth.bad"));
   }
 };
-$("#pushBtn").onclick = () => togglePush();
-$("#pushTestBtn").onclick = () => testPush();
 $("#refreshBtn").onclick = () => forceRefresh();
 $("#uploadBtn").onclick = () => openUpload();
 // the switch names the language you would GET, which is the one form a
@@ -392,8 +324,8 @@ async function boot() {
     // "/" is the installed app's start_url — what a phone reopens at — so it
     // continues the open book: everything it needs is already on the device,
     // where the shelf would ask the network first. /?shelf (the reader's
-    // brand button, 回書架 on /admin) is the explicit way to the library, and
-    // enrolling ends there too: a key link is device setup, not reading.
+    // brand button) is the explicit way to the library, and enrolling ends
+    // there too: a key link is device setup, not reading.
     if (segs.length === 0) {
       const last = enrolledNow || wantShelf ? null : lastBook();
       if (last) initReader(last);
@@ -424,106 +356,7 @@ function showScreen(id) {
   if (id) $("#readerRoot").replaceChildren();
 }
 
-// ---------- new-version notice ----------
-
-// One build per session gets offered; dismissing it is answered, and a
-// foreground flip must not re-raise the same note.
-let versionNoticed = "";
-let versionDismissed = "";
-async function checkVersion() {
-  try {
-    const res = await fetch("/api/version", {
-      cache: "no-store", signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) return;
-    const { build } = await res.json();
-    // "dev" on either side means an unstamped local run — nothing to announce
-    if (!build || build === "dev" || build === BUILD) return;
-    // a pending update keeps a dot on the app icon: clearBadge just wiped
-    // the icon on this same open/foreground event, and re-asserting here is
-    // what lets the dot outlive a session that closed without reloading.
-    // A dismissed note stays dismissed — ✕ means "seen it, not now" — and a
-    // reload clears naturally: the fresh shell's build matches, so this
-    // line is never reached again.
-    if (build !== versionDismissed) navigator.setAppBadge?.(1).catch(() => {});
-    if (build === versionNoticed) return;
-    versionNoticed = build;
-    showUpdateNotice(build, await releaseNotes());
-  } catch { /* offline or slow: the next foreground flip asks again */ }
-}
-
-// What the releases since THIS shell say to a reader. Fetched only once an
-// update is known to exist — which is rare — so it costs nothing on the
-// foreground flips that find nothing.
-//
-// Every release the device skipped is included, not just the newest: a phone
-// left alone for a month should hear about the whole month. Walking stops at
-// this shell's own build, so a reader is never told about what they are
-// already running. releases.json is a deploy product (gitignored, written by
-// gen-release-notes.mjs) — a dev run has none, and a 404 means "no notes",
-// which is also the honest answer for a release that said nothing.
-async function releaseNotes() {
-  try {
-    const res = await fetch("/releases.json", {
-      cache: "no-store", signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) return [];
-    const { releases } = await res.json();
-    if (!Array.isArray(releases)) return [];
-    const mine = BUILD.split(" ")[0]; // the stamp is "<short sha> · <when>"
-    const out = [];
-    for (const r of releases) {
-      // the ledger keys on a longer sha than the build stamp carries
-      if (mine && typeof r.build === "string" && r.build.startsWith(mine)) break;
-      out.push(...(r.notes ?? []));
-    }
-    return out;
-  } catch {
-    return []; // slow or offline: the pill still works, it just says less
-  }
-}
-
-function showUpdateNotice(build, notes = []) {
-  document.querySelector(".updatenote")?.remove();
-  // The pill is one nowrap row and the notes are prose, so the list rides a
-  // line of its own (.notelist takes the full basis of a wrapping flex row) —
-  // no second layout, no restructuring of the row. It starts collapsed because
-  // "a new version is live" is the message; the notes are the follow-up.
-  const list = notes.length
-    ? el("ul", { class: "notelist", hidden: true }, notes.map((n) => el("li", {}, n)))
-    : null;
-  const note = el("div", { class: "jumpnote updatenote" },
-    el("span", { class: "jumpnote-text" }, t("update.available", build)),
-    list
-      ? el("button", {
-          id: "whatsNewBtn", // an id, not the label: the label is translated
-          class: "linklike",
-          onclick: (e) => {
-            list.hidden = !list.hidden;
-            e.target.textContent = list.hidden ? t("update.whatsNew") : t("update.hideNew");
-          },
-        }, t("update.whatsNew"))
-      : null,
-    el("button", {
-      id: "updateReloadBtn",
-      class: "linklike",
-      // a plain reload is the whole upgrade: the service worker fetches the
-      // shell network-first, so fresh bytes win whenever the network answers
-      onclick: () => location.reload(),
-    }, t("update.reload")),
-    el("button", {
-      class: "iconbtn", title: t("ui.close"),
-      onclick: () => {
-        // an answered note takes its badge with it, and stays answered for
-        // this session's foreground flips
-        versionDismissed = versionNoticed;
-        navigator.clearAppBadge?.().catch(() => {});
-        note.remove();
-      },
-    }, "✕"),
-    list);
-  document.body.append(note);
-}
+// ---------- the install guide ----------
 
 function installGuideDue() {
   try {
@@ -704,23 +537,22 @@ async function renderLibrary() {
   const haveCached = Array.isArray(cached);
   if (haveCached) paintShelf(cached, { uid, stale: false });
   else renderMessage(brand(), t("lib.loading"));
+  // The fetch below can take seconds: by then the reader may have opened the
+  // upload screen, and a late repaint would hide a running upload.
+  const leftShelf = () => haveCached && $("#shelfScreen").hidden;
   let books;
   try {
     // the key cookie says who is asking; the server adds that reader's
     // per-book progress (the same chars-based pct as the reader's line).
-    // 2.5 s, not NET_MS: this call costs sequential D1 round trips on the
-    // server, and at the default cap a well-connected shelf lost the race
-    // often enough to sit permanently marked 離線. The cached list is
-    // already painted — the longer leash only delays the (cosmetic) stale
-    // mark, never the shelf.
-    // 20 s: a cold shelf costs several WebDAV round trips (~6 s on Koofr), and
+    // 20 s, not NET_MS: a cold shelf costs several WebDAV round trips (~6 s on Koofr), and
     // a shorter cap marked a perfectly online device 離線. The cached shelf is
     // already on screen, so waiting longer costs nothing; only a real failure
     // or a very long hang shows the stale note.
     const res = await fetch("/api/books", haveCached ? capped(20_000) : undefined);
     if (res.status === 401) {
-      if (await reauth()) return renderLibrary();
-      return renderKeyGate(renderLibrary, !!getKey());
+      const ok = await reauth();
+      if (leftShelf()) return;
+      return ok ? renderLibrary() : renderKeyGate(renderLibrary, !!getKey());
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     books = withRecentUploads((await res.json()).books);
@@ -741,9 +573,10 @@ async function renderLibrary() {
         el("button", { class: "linklike", onclick: renderLibrary }, t("lib.retry")),
       ]);
     }
-    return paintShelf(cached, { uid, stale: true });
+    if (!leftShelf()) paintShelf(cached, { uid, stale: true });
+    return;
   }
-  paintShelf(books, { uid, stale: false });
+  if (!leftShelf()) paintShelf(books, { uid, stale: false });
 }
 
 // ---------- upload a book ----------
@@ -803,8 +636,48 @@ function renderUpBooks() {
       }
       renderUpBooks();
     };
-    return el("li", {}, el("span", {}, `${b.title}　`), el("span", { class: "muted" }, t("up.chapters", b.chapters)), " ", btn);
+    const coverBtn = el("button", { class: "linklike", onclick: () => pickCover(b, coverBtn) }, t("up.cover"));
+    return el("li", {}, el("span", {}, `${b.title}　`), el("span", { class: "muted" }, t("up.chapters", b.chapters)),
+      " ", coverBtn, " · ", btn);
   }));
+}
+
+// A published book gets a new cover without uploading its chapters again: from
+// an image, or from the cover inside an EPUB.
+function pickCover(b, btn) {
+  const input = el("input", { type: "file", accept: "image/*,.epub,application/epub+zip" });
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    btn.disabled = true;
+    btn.textContent = t("up.coverBusy");
+    $("#upMsg").classList.remove("updone");
+    try {
+      await uploadCover(b.id, /\.epub$/i.test(file.name) ? (await readBook(file)).cover : file);
+      $("#upMsg").textContent = t("up.coverDone", b.title);
+    } catch (err) {
+      $("#upMsg").textContent = t("up.coverFail", err.message);
+    }
+    btn.disabled = false;
+    btn.textContent = t("up.cover");
+  };
+  input.click();
+}
+
+// `image` is a file or an EPUB's cover bytes, in any format this browser can draw.
+async function uploadCover(id, image) {
+  if (!image) throw new Error(t("up.noCover"));
+  const bitmap = await createImageBitmap(new Blob([image])).catch(() => { throw new Error(t("up.badCover")); });
+  const scale = Math.min(1, 800 / bitmap.width, 1200 / bitmap.height);
+  const canvas = el("canvas", { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // JPEG has no transparency
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  await upPut(`/api/upload/${encodeURIComponent(id)}/cover.jpg`, jpeg, "image/jpeg");
+  // covers are cached for a day: a new URL shows this device its change at once
+  try { localStorage.setItem(`dogear_cover_${id}`, Date.now()); } catch { /* the cache expires on its own */ }
 }
 
 async function deleteBookOnServer(id) {
@@ -813,6 +686,7 @@ async function deleteBookOnServer(id) {
   try {
     localStorage.setItem("dogear_books", JSON.stringify(knownBooks().filter((b) => b.id !== id)));
     localStorage.removeItem(`dogear_prog_${id}`);
+    localStorage.removeItem(`dogear_cover_${id}`);
     const recent = JSON.parse(localStorage.getItem("dogear_uploaded")) ?? [];
     localStorage.setItem("dogear_uploaded", JSON.stringify(recent.filter((b) => b.id !== id)));
   } catch { /* private mode or full: the next shelf load corrects it */ }
@@ -840,16 +714,20 @@ function fillReplaceOptions(title) {
   $("#upReplaceRow").hidden = !books.length;
 }
 
+async function readBook(file) {
+  const [{ parseBook }, { unzipSync }] = await Promise.all([
+    import("/import-core.mjs"), import("/vendor/fflate.js"),
+  ]);
+  return parseBook({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), unzipSync });
+}
+
 async function onUploadFile(e) {
   const file = e.target.files[0];
   if (!file || uploading) return;
   $("#upForm").hidden = true;
   $("#upMsg").textContent = t("up.parsing");
   try {
-    const [{ parseBook }, { unzipSync }] = await Promise.all([
-      import("/import-core.mjs"), import("/vendor/fflate.js"),
-    ]);
-    const book = parseBook({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), unzipSync });
+    const book = await readBook(file);
     if (!book.pieces.length) throw new Error(t("up.noChapters"));
     pendingBook = book;
     failedUploadId = null;
@@ -965,6 +843,11 @@ async function startUpload() {
       }
     }));
     if (error) throw error;
+    // a cover is not worth failing a long upload for: it can be set afterwards
+    let coverError = "";
+    if (book.cover) {
+      try { await uploadCover(id, book.cover); } catch (err) { coverError = err.message; }
+    }
     await put("manifest.json", JSON.stringify(manifest), "application/json");
 
     // show the book on the shelf at once instead of waiting for the next list
@@ -987,7 +870,11 @@ async function startUpload() {
     // thing left on screen says it is done
     $("#upRun").hidden = true;
     $("#upMsg").classList.add("updone");
-    $("#upMsg").textContent = t("up.done", title) + (replaceError ? ` ${t("up.replaceFail", replaceError)}` : "");
+    $("#upMsg").textContent = [
+      t("up.done", title),
+      replaceError && t("up.replaceFail", replaceError),
+      coverError && t("up.coverFail", coverError),
+    ].filter(Boolean).join(" ");
     renderUpBooks();
   } catch (err) {
     $("#upRun").hidden = true;
@@ -1036,12 +923,7 @@ function paintShelf(books, opts) {
   paintHero(heroBook);
   $("#bookList").replaceChildren(...books.filter((b) => b !== heroBook).map(shelfRow));
   $("#uidCode").textContent = opts.uid ?? "—";
-  $("#buildLine").textContent = t("lib.build", BUILD);
-  // the push row exists only where the platform can deliver — on iPhone
-  // that means the installed PWA; a Safari tab has no PushManager
-  $("#pushRow").hidden = !("PushManager" in window && "Notification" in window);
   $("#installWrap").hidden = isStandalone();
-  refreshPushBtn();
   applyWakeLock(); // leaving the reader releases the screen hold
 }
 
@@ -1065,10 +947,9 @@ function paintHero(b) {
 }
 
 // 書衣: the cloth tone is keyed on the permanent id, so a re-slug keeps its
-// cover; a real cover image (books/<id>/cover.jpg — the agent-enrichment
-// slot, see DESIGN.md) paints over the cloth when the book has one, and the
-// <img>'s error handler removes it, so the cloth is also what offline and
-// cover-less books wear.
+// cover; a real cover image (books/<id>/cover.jpg) paints over the cloth when
+// the book has one, and the <img>'s error handler removes it, so the cloth is
+// also what offline and cover-less books wear.
 function clothTone(id) {
   let h = 0;
   for (const c of String(id)) h = (h + c.charCodeAt(0)) % 4;
@@ -1077,17 +958,19 @@ function clothTone(id) {
 
 function coverInto(node, b, withTab) {
   const id = b.id ?? b.slug;
+  let changed = null; // when this device last set the cover (uploadCover)
+  try { changed = localStorage.getItem(`dogear_cover_${id}`); } catch { /* private mode */ }
   node.className = `cover cloth-${clothTone(id)}`;
   // filter, because replaceChildren stringifies a bare null into "null"
   node.replaceChildren(...[
-    // the 題簽 carries the title and, when the enrichment sidecar named one,
-    // the author in smaller 落款 characters on their own column
+    // the 題簽 carries the title and, when the book has one, the author in
+    // smaller 落款 characters on their own column
     el("span", { class: "slip" }, b.title,
       b.author ? el("span", { class: "slip-author" }, b.author) : null),
     withTab && b.progress ? el("span", { class: "tab" }) : null,
     el("img", {
       class: "coverimg", alt: "", loading: "lazy",
-      src: assetUrl(id, "cover.jpg"),
+      src: assetUrl(id, "cover.jpg") + (changed ? `?v=${changed}` : ""),
       onerror: (e) => e.target.remove(),
     }),
   ].filter(Boolean));
@@ -1103,10 +986,7 @@ function shelfRow(b) {
       coverInto(el("div"), b, true),
       el("div", { class: "grid-meta" },
         t("lib.meta", b.chapters, b.totalChars), " · ",
-        pct === null ? t("lib.notStarted") : el("span", { class: "acc" }, t("lib.readPct", pct)),
-        // an online book reads from its site: chapter and 字數 are the site's
-        // list and an estimate until the chapters have been opened
-        b.source ? [" · ", el("span", { class: "muted" }, t("lib.online"))] : null)),
+        pct === null ? t("lib.notStarted") : el("span", { class: "acc" }, t("lib.readPct", pct)))),
     "caches" in window ? shelfOfflineBtn(b) : null);
 }
 
@@ -1164,210 +1044,11 @@ async function paintShelfOffline(btn, book) {
   btn.title = saved ? t("lib.offlineSaved", n) : t("lib.offlineSave");
 }
 
-// ---------- 新書通知 (Web Push) ----------
-
-async function refreshPushBtn() {
-  const btn = $("#pushBtn");
-  if (!btn) return;
-  if (Notification.permission === "denied") {
-    btn.textContent = t("push.blocked");
-    btn.disabled = true;
-    return;
-  }
-  try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager.getSubscription();
-    btn.textContent = t(sub ? "push.subscribed" : "push.subscribe");
-    $("#pushTestWrap")?.toggleAttribute("hidden", !sub);
-  } catch {
-    btn.textContent = t("push.subscribe");
-  }
-}
-
-// 測試: push one notification to THIS device and say what the push service
-// answered. "已訂閱" is only the phone's own opinion — it stays true even if
-// the row never reached the server, and it says nothing about whether Apple
-// accepted the message. Three outcomes, three different fixes:
-//   伺服器沒有這個訂閱 → the subscribe POST never landed; re-subscribe
-//   已送出 201 but no banner → iOS side (通知設定 / 專注模式), not the app
-//   其他狀態 → the push service rejected us; the detail says why
-async function testPush() {
-  const btn = $("#pushTestBtn");
-  if (!btn) return;
-  btn.textContent = t("push.sending");
-  try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager.getSubscription();
-    // the phone's own account of itself goes to the log FIRST: if the push
-    // never lands, this is the half of the story the server cannot see.
-    // The testlog stays zh-TW whatever the UI language — it is an operator
-    // channel, read next to the worker's own 中文 lines.
-    pageLog("測試前 " + await phoneState());
-    if (!sub) { btn.textContent = t("push.notSubscribed"); return refreshPushBtn(); }
-    const res = await fetch("/api/push/test", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ endpoint: sub.endpoint }),
-    });
-    const j = await res.json().catch(() => ({}));
-    btn.textContent = res.status === 404
-      ? t("push.noRow")
-      : j.ok
-        ? t("push.sent", j.status)
-        : t("push.rejected", j.status ?? res.status, j.detail ?? "");
-  } catch (err) {
-    btn.textContent = t("push.fail", err?.message ?? err);
-  }
-}
-
-async function togglePush() {
-  const btn = $("#pushBtn");
-  try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (!reg) throw new Error(t("push.noSW"));
-    const sub = await reg.pushManager.getSubscription();
-    if (sub) {
-      await sub.unsubscribe().catch(() => {});
-      fetch("/api/push/unsubscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      }).catch(() => {});
-    } else {
-      // permission must be requested inside the tap gesture (iOS)
-      if (await Notification.requestPermission() !== "granted") return refreshPushBtn();
-      const { key } = await (await fetch("/api/push/vapid")).json();
-      if (!key) throw new Error(t("push.noVapid"));
-      const ns = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: b64uDecode(key),
-      });
-      const j = ns.toJSON();
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          user: getUid() ?? "", endpoint: j.endpoint,
-          p256dh: j.keys.p256dh, auth: j.keys.auth,
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    }
-  } catch (err) {
-    if (btn) btn.textContent = t("push.fail", err?.message ?? err);
-    return;
-  }
-  refreshPushBtn();
-}
-
-// Re-register this device's subscription on every app open. Two things
-// silently break the pairing between phone and server, and neither is
-// visible from either side:
-//   · unregistering the service worker (the refresh button!) destroys the
-//     push subscription — the server row survives and the push service can
-//     keep answering 201 for a dead endpoint
-//   · a reinstalled PWA, or an iOS-rotated subscription, changes the
-//     endpoint and leaves the old row behind
-// getSubscription() is authoritative for the device, and /subscribe is an
-// upsert, so re-POSTing it makes the row true again for free. Stale rows
-// age out the moment the push service reports them gone.
-async function healPush() {
-  if (!("PushManager" in window) || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    const revived = !sub;
-    if (!sub) {
-      const { key } = await (await fetch("/api/push/vapid")).json();
-      if (!key) return;
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true, applicationServerKey: b64uDecode(key),
-      });
-    }
-    const j = sub.toJSON();
-    await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        user: getUid() ?? "", endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
-      }),
-    });
-    if (revived) pageLog("訂閱已失效，已重新建立 …" + j.endpoint.slice(-12));
-    refreshPushBtn();
-  } catch (err) {
-    pageLog("healPush 失敗：" + (err?.message ?? err));
-  }
-}
-
-// A line in the same testlog the worker and the service worker write to, so
-// one /api/testlog?page=push read shows the whole chain: worker → push
-// service status → service worker → notification shown. Only writes when
-// something push-related actually happens (a 測試 tap, a repaired
-// subscription) — no per-launch noise. This is why the testlog table
-// outlives the temporary diagnostic pages that introduced it.
-function pageLog(data) {
-  fetch("/api/testlog", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ page: "push", device: "page", data: String(data).slice(0, 4000) }),
-  }).catch(() => {});
-}
-
-// what the phone believes, in one line: which service worker is in charge
-// (no answer = a stale one without the message handler), permission, and
-// whether this is the installed app — the facts that decide where a 201
-// with no banner went
-async function phoneState() {
-  const bits = [];
-  bits.push(matchMedia("(display-mode: standalone)").matches || navigator.standalone
-    ? "standalone" : "browser 分頁");
-  bits.push("permission " + Notification.permission);
-  const ctrl = navigator.serviceWorker?.controller;
-  bits.push("controller " + (ctrl ? new URL(ctrl.scriptURL).pathname : "無"));
-  const v = await new Promise((resolve) => {
-    if (!ctrl) return resolve("無");
-    const ch = new MessageChannel();
-    ch.port1.onmessage = (e) => resolve(e.data?.sw ?? "?");
-    setTimeout(() => resolve("沒回應（舊版 sw）"), 1500);
-    try { ctrl.postMessage("version", [ch.port2]); } catch { resolve("postMessage 失敗"); }
-  });
-  bits.push("sw " + v);
-  try {
-    const reg = await navigator.serviceWorker.getRegistration();
-    const sub = await reg?.pushManager.getSubscription();
-    bits.push("subscription " + (sub ? "…" + sub.endpoint.slice(-12) : "無"));
-  } catch (err) { bits.push("subscription 讀取失敗 " + (err?.message ?? err)); }
-  return bits.join("；");
-}
-
-function b64uDecode(s) {
-  return Uint8Array.from(
-    atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")),
-    (c) => c.charCodeAt(0));
-}
-
 // Force-refresh: drop the app-shell caches and the service worker, then
 // reload from the network — the iPhone-friendly hard reload. Per-book
 // offline chapter caches (dogear-book-*) are deliberately kept.
 async function forceRefresh() {
   if (navigator.onLine === false && !confirm(t("lib.refreshOffline"))) return;
-  try {
-    // unregistering the service worker DESTROYS this device's push
-    // subscription, and the push service can go on accepting messages for
-    // the dead endpoint — so retire the row on the way out. healPush()
-    // creates a fresh one on the next load.
-    const reg0 = await navigator.serviceWorker?.getRegistration();
-    const sub = await reg0?.pushManager.getSubscription();
-    if (sub) {
-      await fetch("/api/push/unsubscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }),
-      }).catch(() => {});
-      await sub.unsubscribe().catch(() => {});
-    }
-  } catch { /* refreshing matters more */ }
   try {
     const regs = await navigator.serviceWorker?.getRegistrations() ?? [];
     await Promise.all(regs.map((r) => r.unregister()));
@@ -1425,9 +1106,10 @@ async function resolveBookId(slug, mustAnswer = false) {
 
 // Everything this device keeps for a book that no longer exists on the server.
 function forgetBook(id) {
-  caches?.delete?.(`dogear-book-${id}`);
+  if ("caches" in window) caches.delete(bookCacheName(id));
   try {
     localStorage.removeItem(`dogear_prog_${id}`);
+    localStorage.removeItem(`dogear_cover_${id}`);
     // the position is kept per book and per reader: dogear_pos_<id>_<reader>
     for (const key of Object.keys(localStorage))
       if (key.startsWith(`dogear_pos_${id}_`)) localStorage.removeItem(key);
@@ -1543,16 +1225,6 @@ async function initReader(slug) {
     ]);
   }
   state.manifest = manifest;
-  // a book from a Simplified site reads as Traditional: the converter is
-  // loaded once here, and every title and chapter passes through it (the
-  // chapter text in fetchChapter). Without it — first open offline, before
-  // the service worker has the dictionary — the book reads as the site
-  // wrote it, which beats not reading at all.
-  state.hant = manifest.script === "hans" ? await hantConverter() : null;
-  if (state.hant) {
-    manifest.title = state.hant(manifest.title);
-    for (const c of manifest.chapters) c.title = state.hant(c.title);
-  }
   try { localStorage.setItem("dogear_last_book", slug); } catch { /* private mode */ }
   if (fromCopy && navigator.onLine !== false) checkBookStillThere();
   state.cum = manifest.chapters.reduce((acc, c) => {
@@ -1622,6 +1294,8 @@ function wireReaderEvents() {
     checkRemotePosition();
   });
   addEventListener("pagehide", () => { flushSettings(true); flush(true); });
+  // the browser's Back can restore this page as it was left, notice included
+  addEventListener("pageshow", (e) => { if (e.persisted) $("#leavenote")?.remove(); });
   // rotation / window resize re-derives the grid, which MOVES every page
   // boundary — so re-anchor on the tracked offset instead of keeping a
   // scroll position that now means a different place in the text
@@ -1629,7 +1303,6 @@ function wireReaderEvents() {
     clearTimeout(resizeTick);
     resizeTick = setTimeout(() => {
       applyGrid();
-      plog(`resize ${where()}`);
       if ($("#content p[data-off]")) restoreScroll(state.off);
     }, 200);
   });
@@ -1688,24 +1361,27 @@ async function resolvePosition() {
   // synced — merely opening a link must never re-write the bookmark or
   // bump its timestamp (位置變動才觸發同步)
   state.lastSaved = { chapter: pick.chapter, offset: pick.offset, updatedAt: pick.updatedAt || 0 };
-  plog(`open 取${pick === remote ? "遠端" : pick === local ? "本機" : "零"}`
-    + ` 本機${fmtPos(local)} 遠端${fmtPos(remote)}${pick.back ? " 跳章pill" : ""}`);
   return pick;
 }
 
 const chapterTitle = (i) => state.manifest.chapters[i]?.title ?? t("lib.chapterN", i + 1);
 
-function showJumpNotice(back) {
-  back.chapter = Math.min(Math.max(back.chapter, 0), state.manifest.chapters.length - 1);
+// A pill offering one jump. Arriving there IS this device moving, so it takes a
+// fresh timestamp through savePos — the row keeps meaning "last place anyone read".
+function showJumpPill(text, action, pos) {
   const note = el("div", { class: "jumpnote" },
-    el("span", { class: "jumpnote-text" },
-      t("jump.synced", chapterTitle(state.idx), chapterTitle(back.chapter))),
+    el("span", { class: "jumpnote-text" }, text),
     el("button", {
       class: "linklike",
-      onclick: () => { note.remove(); openChapter(back.chapter, back.offset).then(() => flush()); },
-    }, t("jump.back")),
+      onclick: () => { note.remove(); openChapter(pos.chapter, pos.offset).then(() => flush()); },
+    }, action),
     el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => note.remove() }, "✕"));
   document.body.append(note);
+}
+
+function showJumpNotice(back) {
+  back.chapter = Math.min(Math.max(back.chapter, 0), state.manifest.chapters.length - 1);
+  showJumpPill(t("jump.synced", chapterTitle(state.idx), chapterTitle(back.chapter)), t("jump.back"), back);
 }
 
 // ---------- the bookmark another device moved (background pull) ----------
@@ -1730,37 +1406,20 @@ async function checkRemotePosition() {
   // older than what this device is about to push, so there is nothing to
   // learn from it. The flush that clears this re-invites the check.
   if (state.dirty) return;
-  // 4 s, not NET_MS: this blocks nothing (checkVersion's reasoning), and a
-  // 1 s cap on a slow link would mean the notice simply never arrives.
+  // 4 s, not NET_MS: this blocks nothing, and a 1 s cap on a slow link would
+  // mean the notice simply never arrives.
   const remote = await fetchRemotePosition(capped(4000));
   if (!remote) return;
   const seen = Math.max(state.lastSaved?.updatedAt ?? 0, posNoticed);
-  const verdict = remote.updatedAt <= seen ? "不新" : remote.chapter === state.idx ? "同章靜默" : "pill";
-  plog(`remote ${fmtPos(remote)} 本機@${seen} → ${verdict} ${where()}`);
   if (remote.updatedAt <= seen) return;
   posNoticed = remote.updatedAt; // asked and answered, including a dismissal
   // Same chapter is not worth a pill: it would name the chapter the reader is
   // already in, and two devices a few paragraphs apart resolve themselves —
   // whichever one moves next wins the LWW.
   if (remote.chapter === state.idx) return;
-  showRemoteNotice(remote);
-}
-
-function showRemoteNotice(remote) {
-  // one pill at a time — they are all parked on the same fixed corner. The
-  // update note is spared: it is about the app, not about a position, and it
-  // has its own answered/dismissed bookkeeping.
-  document.querySelector(".jumpnote:not(.updatenote)")?.remove();
-  const note = el("div", { class: "jumpnote syncnote" },
-    el("span", { class: "jumpnote-text" }, t("jump.remote", chapterTitle(remote.chapter))),
-    el("button", {
-      class: "linklike",
-      // arriving there IS this device moving, so it takes a fresh timestamp
-      // through savePos — the row keeps meaning "last place anyone read".
-      onclick: () => { note.remove(); openChapter(remote.chapter, remote.offset).then(() => flush()); },
-    }, t("jump.go")),
-    el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => note.remove() }, "✕"));
-  document.body.append(note);
+  // one pill at a time — they are all parked on the same fixed corner
+  document.querySelector(".jumpnote")?.remove();
+  showJumpPill(t("jump.remote", chapterTitle(remote.chapter)), t("jump.go"), remote);
 }
 
 // Back to the shelf leaves the reader, so the position, settings and bookmarks
@@ -1768,6 +1427,9 @@ function showRemoteNotice(remote) {
 // for the 10 s timer or a beacon. Capped: an unreachable server must not trap
 // the reader — local progress is already saved and the shelf shows it.
 async function leaveReader() {
+  if ($("#leavenote")) return; // already on the way out
+  for (const note of document.querySelectorAll(".jumpnote")) note.remove(); // same spot on screen
+  document.body.append(el("div", { id: "leavenote", class: "jumpnote", role: "status" }, t("ui.leaving")));
   trackScroll(); // the 400 ms scroll throttle may not have caught the last move
   if (state.dirty || settingsDirty || readMarks(state.id).dirty) {
     const cap = new Promise((resolve) => setTimeout(resolve, 6000));
@@ -1798,8 +1460,6 @@ function buildReaderShell() {
       "wakeLock" in navigator
         ? el("button", { id: "wakeBtn", class: "iconbtn" + (wakeOn() ? " active" : ""), title: t("ui.wake"), onclick: toggleWake }, "☀")
         : null,
-      // ids, not titles, are what the e2e suites click: the titles move with
-      // the interface language now
       el("button", { id: "settingsBtn", class: "iconbtn", title: t("ui.settings"), onclick: toggleSettings }, "Aa"),
       // the two lists of places in the book sit side by side, at the right edge,
       // and their panels open on that edge too
@@ -1817,29 +1477,13 @@ function buildReaderShell() {
   applyGrid(); // #content exists now — derive the line size before any text lands
 }
 
-// OpenCC cn→tw, the module /admin runs on an upload, loaded the first time
-// a hans book opens and kept for the session (1.1 MB, ~1 s on a phone; the
-// service worker caches it after that). Every one of its 53,060 cn→tw
-// entries maps to a string of the same length, so a converted chapter has
-// the same offsets as the file in R2: bookmarks, the sentence highlight and
-// the TTS chunk maps keep working in raw-text coordinates. Conversion costs
-// ~2 ms a chapter.
-let hantLoad = null;
-function hantConverter() {
-  hantLoad ??= import("/vendor/opencc-cn2t.js")
-    .then((m) => m.Converter({ from: "cn", to: "tw" }))
-    .catch(() => { hantLoad = null; return null; });
-  return hantLoad;
-}
-
 async function fetchChapter(i) {
   const file = state.manifest.chapters[i].file;
   if (state.cache.has(file)) return state.cache.get(file);
   let text;
   try {
     const res = await fetch(bookUrl(file));
-    // the worker says why in the body (an online book's site down, say), and
-    // that is the line worth showing over a bare status
+    // the worker says why in the body: worth showing over a bare status
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`);
     text = await res.text();
   } catch (err) {
@@ -1848,9 +1492,6 @@ async function fetchChapter(i) {
     if (!hit) throw err;
     text = await hit.text();
   }
-  // the cache holds what the reader shows: a hans chapter converted once,
-  // for the page, the player and the offline copy alike
-  if (state.hant) text = state.hant(text);
   state.cache.set(file, text);
   while (state.cache.size > 8) state.cache.delete(state.cache.keys().next().value);
   return text;
@@ -1910,7 +1551,7 @@ async function openChapter(i, offset = 0) {
   state.off = offset;
   restoreScroll(atEnd ? "end" : offset);
   updateProgress();
-  savePos("open");
+  savePos();
 
   if (i + 1 < state.manifest.chapters.length) fetchChapter(i + 1).catch(() => {});
   updateOfflineWindow();
@@ -1941,10 +1582,6 @@ async function openChapter(i, offset = 0) {
 const OFFLINE_BEHIND = 5;
 const OFFLINE_AHEAD = 50;
 const OFFLINE_AHEAD_IMPLICIT = 5;
-// an online book's chapters are fetched from its site the first time anyone
-// asks (DESIGN.md → Online books): the 50-ahead window would be 50 chapters
-// pulled off a stranger's server in one burst, so the ⇣ keeps fewer
-const OFFLINE_AHEAD_ONLINE = 10;
 
 const offlineKey = (id) => `dogear_offline_${id}`;
 const offlineEnabled = (id = state.id) => localStorage.getItem(offlineKey(id)) !== "0";
@@ -1994,8 +1631,7 @@ async function updateOfflineWindow() {
 async function fillOfflineWindow(id, manifest, idx, alive = () => true) {
   const chs = manifest.chapters;
   const lo = Math.max(0, idx - OFFLINE_BEHIND);
-  let ahead = offlineExplicit(id) ? OFFLINE_AHEAD : OFFLINE_AHEAD_IMPLICIT;
-  if (manifest.source) ahead = Math.min(ahead, OFFLINE_AHEAD_ONLINE);
+  const ahead = offlineExplicit(id) ? OFFLINE_AHEAD : OFFLINE_AHEAD_IMPLICIT;
   const hi = Math.min(chs.length - 1, idx + ahead);
   const want = new Set();
   for (let i = lo; i <= hi; i++) want.add(assetUrl(id, chs[i].file, manifest.generatedAt));
@@ -2217,80 +1853,17 @@ function pageStartOffset() {
 // position, so the bookmark walked forward on each open.
 function restoreScroll(offset) {
   requestAnimationFrame(() => {
-    if (offset === "end") {
-      scrollTo(0, document.documentElement.scrollHeight);
-      plog(`restore 末頁 ${where()}`);
-      return;
-    }
-    if (!offset) {
-      scrollTo(0, 0);
-      plog(`restore 首頁 ${where()}`);
-      return;
-    }
+    if (offset === "end") return scrollTo(0, document.documentElement.scrollHeight);
+    if (!offset) return scrollTo(0, 0);
+    // the character's own line goes to the top of the reading band, so
+    // restore → track → save → restore is a fixed point: the tracker reads
+    // the paragraph at that line back as the same offset
     const r = offsetRect(offset);
-    if (r) {
-      // the character's own line goes to the top of the reading band, so
-      // restore → track → save → restore is a fixed point: the tracker reads
-      // the paragraph at that line back as the same offset
-      const dist = Math.max(0, rectDist(r));
-      scrollTo(0, dist);
-      plog(`restore off${offset} dist${Math.round(dist)} → ${where()}`);
-    } else plog(`restore off${offset} 無rect ${where()}`);
+    if (r) scrollTo(0, Math.max(0, rectDist(r)));
   });
 }
 
 // ---------- position tracking / sync ----------
-
-// The bookmark's flight recorder (testlog page=pos, quota in the worker).
-//
-// Two phones, one bookmark, and a report (2026-08-28) that the second phone
-// reopened several pages PAST where the first one stopped — which no sync
-// rule can produce: the reconcile either stands still (same chapter) or
-// lands on exactly the offset the other device wrote. So either the offset
-// was wrong when written, or it was mapped to the wrong page when read, and
-// from the laptop the code cannot say which. This is the witness: every
-// place the bookmark is written, read or re-aimed logs one line — chapter,
-// offset, the page now on screen, the scroll position, the grid, the
-// viewport — the same recorder shape as the player's wlog. The device column
-// is the PLATFORM, not the reader id: both phones share the id, and telling
-// them apart is the whole question. Silent until something is logged, and
-// it honours the /admin 裝置診斷 switch (testlog.js) like every other page.
-const plog = (() => {
-  let buf = [], timer = 0, t0 = 0;
-  const ua = navigator.userAgent;
-  const device = (/iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "desktop")
-    + (matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "-pwa" : "");
-  const on = () => { try { return localStorage.getItem("dogear_testlog") !== "0"; } catch { return true; } };
-  const flush = () => {
-    timer = 0;
-    if (!buf.length) return;
-    const body = JSON.stringify({ page: "pos", device, data: buf.join("\n") });
-    buf = [];
-    try {
-      if (!navigator.sendBeacon?.("/api/testlog", new Blob([body], { type: "application/json" })))
-        fetch("/api/testlog", { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
-    } catch { /* offline is fine */ }
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (!t0) return;
-    line("vis=" + document.visibilityState);
-    if (document.visibilityState === "hidden") { clearTimeout(timer); flush(); }
-  });
-  addEventListener("pagehide", () => { if (t0) { clearTimeout(timer); flush(); } });
-  function line(s) {
-    if (!on()) return;
-    if (!t0) t0 = performance.now();
-    buf.push(((performance.now() - t0) / 1000).toFixed(1) + "s " + s);
-    if (!timer) timer = setTimeout(flush, 1500);
-  }
-  return line;
-})();
-// the bookmark and the screen it sits on, in one token: chapter, offset, raw
-// scroll, line pitch, viewport
-function where() {
-  return `ci${state.idx} off${state.off} sl${Math.round(scrollY)} p${GRID.pitch} ${innerWidth}×${innerHeight}`;
-}
-const fmtPos = (p) => (p ? `ci${p.chapter} off${p.offset} @${p.updatedAt || 0}` : "無");
 
 let scrollTick = 0;
 let lastScrollEvent = 0;
@@ -2321,20 +1894,16 @@ function trackScroll() {
   const next = ans + 1 < ps.length ? Number(ps[ans + 1].dataset.off) : Infinity;
   if (cur <= state.off && state.off < next) return;
   if (cur !== state.off) {
-    const was = state.off;
     state.off = cur;
     updateProgress();
-    savePos(`track ${was}→${cur} 段${ans}`);
+    savePos();
   }
 }
 
-// `src` names the caller for the recorder — who moved the bookmark is the
-// first question every runaway asks
-function savePos(src = "?") {
+function savePos() {
   const last = state.lastSaved;
   if (last && last.chapter === state.idx && last.offset === state.off) return; // nothing moved
   const rec = { chapter: state.idx, offset: state.off, updatedAt: Date.now() };
-  plog(`save[${src}] @${rec.updatedAt} ${where()}`);
   state.lastSaved = rec;
   try { localStorage.setItem(posKey(), JSON.stringify(rec)); } catch { /* full/blocked */ }
   state.dirty = true;
@@ -2368,7 +1937,6 @@ async function sendPosition(useBeacon) {
   state.dirty = false;
   if (useBeacon && navigator.sendBeacon) {
     navigator.sendBeacon("/api/position", new Blob([body], { type: "application/json" }));
-    plog(`flush beacon ${fmtPos(state.lastSaved)}`);
     return;
   }
   setSyncDot("sending");
@@ -2383,9 +1951,7 @@ async function sendPosition(useBeacon) {
     if (res.status === 401) reauth();
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     setSyncDot("ok"); // also replaces the corner blink for this case
-    plog(`flush ok ${fmtPos(state.lastSaved)}`);
-  } catch (err) {
-    plog(`flush 錯 ${err?.message} ${fmtPos(state.lastSaved)}`);
+  } catch {
     state.dirty = true;
     setSyncDot("err");
     if (!state.syncTimer) state.syncTimer = setTimeout(() => flush(), 15_000);
@@ -2632,7 +2198,7 @@ let lastTouchTap = 0;
 
 // 邊緣不感應 (owner, 2026-09-17): a touch that STARTS within ~5 mm of a
 // screen edge is not input on the reading surface — no page turn, no pan.
-// The pos recorder caught the page dragged in the last seconds before a
+// A position log caught the page dragged in the last seconds before a
 // lock, three times in one morning — positions between grid points every
 // 400 ms, a hand on the glass while the other one pressed the side button
 // — and twice the snap rounded the drag up to two and three whole pages. Nothing on the reading surface needs its edges. The bars
@@ -2656,8 +2222,6 @@ function onTouchStart(e) {
     // together; the tap path in onTouchEnd never arms
     e.preventDefault();
     touchStart = null;
-    const p = e.changedTouches[0];
-    plog(`觸邊 ${Math.round(p.clientX)},${Math.round(p.clientY)} ${where()}`);
     return;
   }
   touchStart = e.touches.length === 1

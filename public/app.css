@@ -87,12 +87,11 @@ button {
   padding: 0;
 }
 
-/* The app mark, where a 📖 emoji used to stand. A pseudo-element rather than
-   an <img> on purpose: admin.html's applyI18n() assigns node.textContent on
-   every [data-i18n] node when the language changes, which would throw away a
-   child element — a ::before survives it. Sized in em so one rule serves the
-   1.5rem library heading, the 1.3rem admin heading and the 0.9rem toolbar
-   button, each getting a mark in proportion to the text beside it. */
+/* The app mark. A pseudo-element rather than an <img> on purpose: applyI18n()
+   assigns node.textContent on every [data-i18n] node when the language changes,
+   which would throw away a child element — a ::before survives it. Sized in em
+   so one rule serves the library heading and the toolbar button, each getting
+   a mark in proportion to the text beside it. */
 .brand::before {
   content: "";
   display: inline-block;
@@ -165,11 +164,8 @@ button {
 
 /* ---------- content ---------- */
 
-/* padding-top IS the reading band's top in 橫排 (applyGrid reads it and
-   anchors the page grid to it, so every landing puts a line boundary
-   exactly there). The bottom used to reserve 3.5rem for the bottom nav —
-   the bars are transient overlays, so that was a page's worth of dead
-   space; it now only clears the home indicator, same call as 直排. */
+/* padding-top IS the reading band's top (applyGrid reads it and anchors the
+   line grid to it, so every landing puts a line boundary exactly there). */
 #content {
   /* in em, so the measure follows the text size: ~36 characters a line, the
      comfortable limit for CJK. A phone is narrower than this and fills it. */
@@ -210,15 +206,14 @@ button {
   border-radius: 4px;
 }
 
-/* 橫排 lines START at the left edge, which is exactly where the island sits
+/* lines START at the left edge, which is exactly where the island sits
    in landscape — 1.2rem is not enough to clear it */
 @media (orientation: landscape) {
   #content { padding-left: max(1.2rem, env(safe-area-inset-left)); }
 }
 
-/* --pitch (set by applyGrid in 直排) makes the paragraph gap exactly one
-   column, so the line grid's phase never drifts; horizontal reading has no
-   grid and falls back to the em values */
+/* --pitch (set by applyGrid) makes the paragraph gap exactly one line, so the
+   line grid's phase never drifts */
 #content p {
   margin: 0;
   margin-block-end: var(--pitch, 1em);
@@ -393,6 +388,7 @@ button {
   transform: translateX(-50%);
   z-index: 12;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   max-width: min(94vw, 32rem);
@@ -405,6 +401,10 @@ button {
   font-size: 0.85rem;
 }
 
+/* while the player is open the notice sits above it, not on its buttons */
+:root:has(.playerbar) .jumpnote { bottom: calc(4.8rem + env(safe-area-inset-bottom)); }
+:root[data-bars]:has(.playerbar) .jumpnote { bottom: calc(7.6rem + env(safe-area-inset-bottom)); }
+
 .jumpnote-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -412,19 +412,7 @@ button {
 }
 
 .jumpnote .linklike { white-space: nowrap; }
-
-/* 有什麼新的: the release notes drop onto a line of their own inside the same
-   pill — a full flex basis in a wrapping row, so the row above it is untouched
-   whether the list is open or not. */
-.jumpnote { flex-wrap: wrap; }
-.notelist {
-  flex-basis: 100%;
-  margin: 0.35rem 0 0;
-  padding-left: 1.1rem;
-  font-size: 0.85rem;
-  white-space: normal;
-}
-.notelist li { margin: 0.15rem 0; }
+#leavenote { padding-right: 0.8rem; white-space: nowrap; }
 
 /* ---------- table of contents ---------- */
 
@@ -680,9 +668,8 @@ kbd {
    the title in 直排. Cloth and slip are MATERIAL colors, not theme tokens:
    a book's cover does not change with the room's light, and the fixed
    tones were picked to stand on all thirteen papers and the dark theme.
-   A real cover image (books/<id>/cover.jpg, uploaded by the future
-   agent-enrichment path) paints over the cloth when it exists; the
-   <img>'s error handler removes it, so the cloth IS the fallback. */
+   A real cover image (books/<id>/cover.jpg) paints over the cloth when it
+   exists; the <img>'s error handler removes it, so the cloth IS the fallback. */
 
 .cover {
   position: relative;

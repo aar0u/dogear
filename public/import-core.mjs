@@ -18,7 +18,7 @@ export function parseBook({ name, bytes, unzipSync }) {
   const base = name.replace(/\.[^.]+$/, "");
   if (/\.epub$/i.test(name)) {
     const book = parseEpub(unzipSync(bytes));
-    return { title: book.title || base, author: book.author, pieces: book.chapters, headingCount: book.chapters.length };
+    return { title: book.title || base, author: book.author, cover: book.cover, pieces: book.chapters, headingCount: book.chapters.length };
   }
   const { pieces, headingCount } = splitTextIntoPieces(decodeText(bytes), { bookTitle: base });
   return { title: base, author: "", pieces, headingCount };

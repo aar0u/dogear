@@ -39,11 +39,11 @@ export async function publishEpub(dav, bytes, { title, author, slug } = {}) {
   const book = parseEpub(unzipSync(new Uint8Array(bytes)));
   if (!book.chapters.length) throw new Error("no readable chapters in this EPUB");
   return publishPieces(dav, book.chapters, {
-    title: title ?? (book.title || "untitled"), author: author ?? book.author, slug,
+    title: title ?? (book.title || "untitled"), author: author ?? book.author, slug, cover: book.cover,
   });
 }
 
-async function publishPieces(dav, pieces, { title, author = "", slug }) {
+async function publishPieces(dav, pieces, { title, author = "", slug, cover = null }) {
   const entries = piecesToEntries(pieces);
   if (!entries.length) throw new Error("no text to publish");
 
@@ -68,6 +68,7 @@ async function publishPieces(dav, pieces, { title, author = "", slug }) {
       if (++done % 50 === 0) console.log(`uploaded ${done}/${entries.length}`);
     }
   }));
+  if (cover) await dav.put(`books/${id}/cover.jpg`, cover, "image/jpeg");
   await dav.putJson(`books/${id}/manifest.json`, manifest);
   return { id, slug: finalSlug, chapters: entries.length, totalChars: manifest.totalChars };
 }

@@ -148,13 +148,6 @@ export function chunkIndexFor(chunks, off) {
   return idx;
 }
 
-// Raw chunk slice → text sent to the model: collapse newlines and full-width
-// indent spaces (paragraph layout, not speech) into single spaces, then turn
-// the ones between Han characters into 「，」. A heading's 「第幾章 名字」 gap
-// marks a break the owner wants HEARD (2026-08-15), and the offline
-// frontend skips whitespace before tokenizing — a bare space was a pause
-// only the online voices happened to honor. A comma is the one break mark
-// every engine reads, and reads alike. Only between Han: a zh-en boundary
 // Offsets of the first character of every paragraph (a non-blank line) — the
 // same numbers the reader puts on its p[data-off] elements.
 export function paragraphStarts(text) {
@@ -184,19 +177,19 @@ export function skipTarget(text, off, d) {
   return starts.findLast((s) => s < (here ?? off)) ?? null;
 }
 
+// Raw chunk slice → text sent to the model: collapse newlines and full-width
+// indent spaces (paragraph layout, not speech) into single spaces, then turn
+// the ones between Han characters into 「，」. A heading's 「第幾章 名字」 gap
+// marks a break the owner wants HEARD (2026-08-15), and the offline
+// frontend skips whitespace before tokenizing — a bare space was a pause
+// only the online voices happened to honor. A comma is the one break mark
+// every engine reads, and reads alike. Only between Han: a zh-en boundary
 // keeps its space, which is a word break, not a pause.
 export function ttsPrompt(chunkText) {
   return chunkText.replace(/[\s　]+/g, " ").trim()
     .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "，");
 }
 
-// The synthesizer reports the sentences it spoke as text (t0/t1 in ms), with
-// the chunk's quotes and line breaks stripped and the commas ttsPrompt adds.
-// Find each one's first char in the chunk's raw text: [[t0, offset in chunk]].
-// A char the raw text lacks (an added comma) is skipped; a char further than
-// LOOKAHEAD raw chars on (a quote, an indent, a newline) is not searched for.
-// null when the text cannot be followed — the caller falls back to the
-// proportional estimate rather than trusting a bad map.
 // Position in a chunk from its marks: the char offset (in the chunk) of the
 // sentence being spoken `sec` seconds in, and the time a sentence containing
 // chunk offset `rel` starts at. Before the first mark the first sentence counts.
@@ -218,6 +211,13 @@ export function markTimeFor(marks, rel) {
   return at / 1000;
 }
 
+// The synthesizer reports the sentences it spoke as text (t0/t1 in ms), with
+// the chunk's quotes and line breaks stripped and the commas ttsPrompt adds.
+// Find each one's first char in the chunk's raw text: [[t0, offset in chunk]].
+// A char the raw text lacks (an added comma) is skipped; a char further than
+// LOOKAHEAD raw chars on (a quote, an indent, a newline) is not searched for.
+// null when the text cannot be followed — the caller falls back to the
+// proportional estimate rather than trusting a bad map.
 const LOOKAHEAD = 6;
 export function alignMarks(raw, sentences) {
   const marks = [];

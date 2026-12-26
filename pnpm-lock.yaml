@@ -8,15 +8,9 @@ importers:
 
   .:
     devDependencies:
-      blake3-wasm:
-        specifier: 2.1.5
-        version: 2.1.5
       fflate:
         specifier: 0.8.3
         version: 0.8.3
-      opencc-js:
-        specifier: 1.4.1
-        version: 1.4.1
       wasmtts:
         specifier: github:enstw/wasmtts#v2.6.0
         version: https://codeload.github.com/enstw/wasmtts/tar.gz/0d2cd7fca2d56b60f0e82e5193a83e7c1ce4b681
@@ -503,9 +497,6 @@ packages:
   onnxruntime-web@1.27.0:
     resolution: {integrity: sha512-ogDLsqIozHZwifPuN37OproAo0byX6t43/bP8GzeZWBWD6MOGExswFAx3up4NS/vvWBOg2u2PXomDt3rMmdQSg==}
 
-  opencc-js@1.4.1:
-    resolution: {integrity: sha512-2lPLcrg7cnh1ATSduOxhnk/jq6KlR6w+5Ihl4wF7Z5e5Rva4vxTyugV5rZ7EiUCOZl+EDOLetIix+BhgYDCC+A==}
-
   path-to-regexp@6.3.0:
     resolution: {integrity: sha512-Yhpw4T9C6hPpgPeA28us07OJeqZ5EzQTkbfwuhsUg0c237RomFoETJgmp2sa3F/41gfLE6G5cqcYwznmeEeOlQ==}
 
@@ -928,8 +919,6 @@ snapshots:
       onnxruntime-common: 1.27.0
       platform: 1.3.6
       protobufjs: 7.6.5
-
-  opencc-js@1.4.1: {}
 
   path-to-regexp@6.3.0: {}
 

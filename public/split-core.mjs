@@ -8,9 +8,8 @@ export const DEFAULT_PATTERN =
 export const MAX_HEADING_LEN = 80; // a matching line longer than this is prose, not a heading
 
 // 「第三章血戰」→「第三章　血戰」. A Han chapter number run straight into its
-// name gets an ideographic space (U+3000 — a full em in 直排 too, where an
-// ASCII space is a sliver); an existing gap of any whitespace is normalised
-// to the same one. The reader shows the gap, and ttsPrompt turns it into
+// name gets an ideographic space (U+3000); an existing gap of any whitespace
+// is normalised to the same one. The reader shows the gap, and ttsPrompt turns it into
 // 「，」, so the visible break and the heard pause come from one character
 // (the owner's note, 2026-08-22). Only before a name: 「第三章」 alone, or a
 // number followed by punctuation or a part marker like 「第三章 (2)」, is
@@ -34,18 +33,6 @@ export function deriveSlug(name) {
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
 }
-
-// What a slug may be, in one place, because the answer is deriveSlug's
-// alphabet and it belongs beside it. The worker validates every slug and
-// book id against this and /admin checks the same rule before it sends —
-// written twice, they disagreed: the client had no length limit at all, so
-// a 41-character slug passed the form and came back 400 bad slug.
-//
-// Requiring the first character to be from the alphabet rather than a
-// hyphen keeps `_tts/` — the audio cache namespace — unreachable as a book.
-export const SLUG_CHAR = "a-z0-9\\u4e00-\\u9fff\\u3040-\\u30ff";
-export const SLUG_MAX = 40;
-export const SLUG_RE = new RegExp(`^[${SLUG_CHAR}][${SLUG_CHAR}-]{0,${SLUG_MAX - 1}}$`);
 
 // House convention: a slug is the title's pinyin initials — 《牧神記》→ "msj",
 // "jianlai" → "jl" — with a numeric postfix on collision. Short enough to
@@ -74,17 +61,9 @@ export function shortSlug(name, taken = []) {
   return uniqueSlug(base.slice(0, 16) || "bk", taken);
 }
 
-// URL names the app itself owns. A book slug shadowing one of these loses,
-// not wins — the worker matches its own routes first, so /admin still opens
-// the console and the BOOK becomes unreachable after any reload (and before
-// the service worker learned better, a slow link served the shell for
-// /admin and rendered the book instead — the worst of both). Refused at
-// every slug write (registerBook, the PATCH edit) and skipped by uniqueSlug
-// like any collision. sw.js keeps the document half of this list as OWN_DOCS.
-export const RESERVED_SLUGS = [
-  "admin", "wasmtest", "speechtest", "vhtest", "pgtest", "scrolltest", "pagedtest",
-  "api", "books", "fonts", "icons", "vendor",
-];
+// URL paths the app itself owns: a book with one of these slugs could not be
+// reached by its URL, so uniqueSlug treats them as taken.
+const RESERVED_SLUGS = ["api", "books", "fonts", "icons", "vendor"];
 
 // Append the smallest numeric postfix that clears `taken` — "jl" → "jl2".
 export function uniqueSlug(base, taken = []) {
@@ -126,9 +105,8 @@ function hanInitial(ch) {
 }
 
 // A book id is the name its files are actually stored under: opaque, minted
-// once, never changed. The slug in the URL is only a label — re-slugging is a
-// row in D1, not a copy of 1,835 chapter files. 8 hex digits with a "b" in
-// front: unmistakable in a bucket listing, and inside the slug alphabet so it
+// once, never changed. The slug in the URL is only a label. 8 hex digits with a
+// "b" in front: unmistakable in a folder listing, and inside the slug alphabet so it
 // drops into a URL path unescaped.
 export function newBookId() {
   const bytes = crypto.getRandomValues(new Uint8Array(4));
@@ -250,9 +228,8 @@ export function splitTextIntoPieces(text, opts = {}) {
 
 // Zero-width characters (ZWSP/ZWNJ/ZWJ, direction marks, word joiner, BOM,
 // soft hyphen, Mongolian vowel separator) carry no meaning in prose — scraped
-// novels use them as watermarks and padding. Exported so
-// scripts/renormalize-books.mjs can count what it removed.
-export const GHOST_CHARS = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g;
+// novels use them as watermarks and padding.
+const GHOST_CHARS = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g;
 
 // A line is blank when nothing on it takes ink: whitespace, plus glyphs that
 // render as empty — braille blank (U+2800), Hangul fillers, lone variation
@@ -264,9 +241,7 @@ const INK_FREE = /^[\s\u115f\u1160\u2800\u3164\uffa0\ufe00-\ufe0f]*$/;
 // line with visible content as a <p>, so blank lines (including ones made of
 // invisible characters) are pure offset padding. Strip ghost characters
 // everywhere, drop every ink-free line, trim the tail, end with exactly one
-// \n; a line's own 段首 indent survives. Idempotent — an already clean body
-// comes back byte-identical, which is what lets
-// scripts/renormalize-books.mjs skip unchanged chapters in the store.
+// \n; a line's own 段首 indent survives. Idempotent.
 export function normalizeBody(text) {
   const kept = text
     .replace(GHOST_CHARS, "")
@@ -285,9 +260,7 @@ export function piecesToEntries(pieces) {
     if (!body.trim()) continue;
     const i = entries.length;
     const file = `${String(i).padStart(4, "0")}_${safeName(piece.title) || "chapter"}.txt`;
-    // chars is what the reader counts progress in; bytes is what R2 will
-    // report back, and the only way a later check can tell "this chapter is
-    // there" from "this chapter is there and is the whole chapter"
+    // chars is what the reader counts progress in; bytes is the stored size
     entries.push({
       title: piece.title, file, body,
       chars: body.length, bytes: enc.encode(body).length,

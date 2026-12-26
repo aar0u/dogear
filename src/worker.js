@@ -90,7 +90,6 @@ export default {
       const who = gated || path === "/api/auth" ? await authenticate(request, env, url) : null;
       if (gated && !who) return json({ error: "unauthorized" }, 401);
 
-      if (path === "/api/version") return json({ build: "dev" }, 200, { "cache-control": "no-store" });
       if (path === "/api/auth") return await handleAuth(request, env, url, who);
       if (path === "/api/books") return await listBooks(request, env);
       if (path.startsWith("/api/books/")) return await resolveBook(request, env, path);
@@ -101,8 +100,6 @@ export default {
       if (path === "/api/upload-cleanup") return await cleanupIncomplete(request, env);
       if (path.startsWith("/api/wasmtts/")) return await serveWasmttsAsset(path, env);
       if (path.startsWith("/api/tts/")) return await handleTts(request, env, path);
-      // the client's diagnostic beacons and push registration have no backend here
-      if (path === "/api/testlog") return new Response(null, { status: 204 });
       if (path.startsWith("/books/")) return await serveBook(request, env, path);
     } catch (err) {
       console.error(`${request.method} ${path}: ${err?.stack ?? err}`);
@@ -256,7 +253,8 @@ async function handleUpload(request, env, path) {
 
   if (request.method !== "PUT") return json({ error: "method not allowed" }, 405);
   const isManifest = file === "manifest.json";
-  if (!file || file.includes("..") || !FILE_RE.test(file) || !(isManifest || file.endsWith(".txt")))
+  const isCover = file === "cover.jpg"; // also accepted for a published book, to change its cover
+  if (!file || file.includes("..") || !FILE_RE.test(file) || !(isManifest || isCover || file.endsWith(".txt")))
     return json({ error: "bad key" }, 400);
   const body = await request.arrayBuffer();
   if (body.byteLength > MAX_UPLOAD_BYTES) return json({ error: "too large" }, 413);
@@ -271,7 +269,12 @@ async function handleUpload(request, env, path) {
     if (m?.id !== id || !Array.isArray(m.chapters) || !m.chapters.length)
       return json({ error: "invalid manifest" }, 400);
   }
-  await dav.put(`books/${id}/${file}`, body, isManifest ? "application/json" : "text/plain; charset=utf-8");
+  if (isCover) {
+    const [a, b, c] = new Uint8Array(body);
+    if (a !== 0xff || b !== 0xd8 || c !== 0xff) return json({ error: "not a jpeg" }, 400);
+  }
+  await dav.put(`books/${id}/${file}`, body,
+    isManifest ? "application/json" : isCover ? "image/jpeg" : "text/plain; charset=utf-8");
   if (isManifest) libraryCache = { at: 0, books: null }; // the new book shows up on the next shelf load
   return json({ ok: true });
 }

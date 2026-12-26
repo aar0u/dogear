@@ -112,6 +112,10 @@ export function parseEpub(files) {
     const m = opf.match(new RegExp(`<dc:${tag}\\b[^>]*>([\\s\\S]*?)</dc:${tag}>`, "i"));
     return m ? stripTags(m[1]) : "";
   };
+  // EPUB 3 marks the cover image in the manifest, EPUB 2 names its id in a <meta>
+  const coverId = attr(opf.match(/<meta\b[^>]*\bname\s*=\s*["']cover["'][^>]*>/i)?.[0] ?? "", "content");
+  const coverItem = items.find((i) => /\bcover-image\b/.test(i.properties ?? "")) ?? byId.get(coverId);
+  const cover = /^image\//.test(coverItem?.type ?? "") ? files[resolvePath(opfDir, coverItem.href)] ?? null : null;
   const toc = readToc(files, items, opfDir);
 
   const chapters = [];
@@ -128,5 +132,5 @@ export function parseEpub(files) {
     const title = toc.get(path) ?? heading ?? `第 ${chapters.length + 1} 章`;
     chapters.push({ title: spaceHeading(title), body: spaceHeadingLine([title, ...content].join("\n")) });
   }
-  return { title: meta("title"), author: meta("creator"), chapters };
+  return { title: meta("title"), author: meta("creator"), cover, chapters };
 }

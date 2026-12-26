@@ -102,6 +102,14 @@ try {
   assert.equal((await (await call("/api/books")).json()).books.some((b) => b.id === upId), true, "finished: on the shelf at once");
   assert.equal((await call(`/api/upload/${upId}`, { method: "DELETE" })).status, 409, "a published book is never deleted here");
 
+  // a published book can get a new cover, JPEG only
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+  assert.equal((await put(`/api/upload/${upId}/cover.jpg`, "<html>")).status, 400);
+  assert.equal((await put(`/api/upload/${upId}/cover.jpg`, jpeg)).status, 200);
+  const cover = await call(`/books/${upId}/cover.jpg`);
+  assert.equal(cover.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(new Uint8Array(await cover.arrayBuffer()), jpeg);
+
   // deleting a published book takes its files, position and bookmarks with it
   await post("/api/position", { book: upId, chapter: 0, offset: 1, updatedAt: 3000 });
   await post("/api/bookmarks", { book: upId, marks: [{ id: "m", chapter: 0, offset: 1, label: "", createdAt: 1 }], updatedAt: 3000 });

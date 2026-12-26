@@ -8,9 +8,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="light dark">
   <title>dogear</title>
-  <!-- PWA: no start_url in the manifest, so 加入主畫面 from a book URL opens
-       straight into that book; black-translucent + safe-area padding in the
-       CSS lets the text use the whole screen in the installed app -->
+  <!-- PWA: black-translucent + safe-area padding in the CSS lets the text use
+       the whole screen in the installed app -->
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -24,8 +23,7 @@
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <!-- The screens are static markup, admin.html-style: sections raised and
-       lowered by showScreen() in app.js, zh defaults swept by applyI18n()
+  <!-- The screens are static markup: sections raised and lowered by showScreen() in app.js, zh defaults swept by applyI18n()
        (i18n.js). JS fills only what carries data. The reader is not a
        screen — it renders into #readerRoot and lowers all of them. -->
   <div id="app">
@@ -67,43 +65,28 @@
         <button id="heroOffline" class="iconbtn shelf-offline">⇣</button>
       </div>
       <div id="bookList" class="cover-grid"></div>
-      <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点页脚的“上传书”添加。</p>
+      <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点页脚的“管理书籍”添加。</p>
       <p class="muted small">
         <span data-i18n="lib.readingAs">当前身份 </span><code id="uidCode">—</code>
         <button id="changeKeyBtn" class="linklike" data-i18n="lib.change">更换密码</button>
         <br>
         <span data-i18n="lib.bookmarkHint">进度、书签和设置保存在 WebDAV 上，所有设备自动同步。</span>
       </p>
-      <!-- 新書上架 / 新版本已上線 (Web Push): shown only where the platform
-           can deliver — on iPhone that means the installed PWA -->
-      <div hidden>
-      <p id="pushRow" class="muted small" hidden>
-        <span data-i18n="push.label">新书与更新通知：</span>
-        <button id="pushBtn" class="linklike">…</button>
-        <span id="pushTestWrap" hidden> ·
-          <button id="pushTestBtn" class="linklike" data-i18n="push.test">测试</button>
-        </span>
-      </p>
-      </div>
       <p class="muted small">
-        <span id="buildLine"></span> ·
-        <span hidden><button id="relnotesBtn" class="linklike" data-i18n="lib.relnotes" data-i18n-title="lib.relnotesTitle">版本记录</button></span>
-        <button id="uploadBtn" class="linklike" data-i18n="up.open">上传书</button> ·
+        <button id="uploadBtn" class="linklike" data-i18n="up.open">管理书籍</button> ·
         <button id="refreshBtn" class="linklike" data-i18n="lib.refresh" data-i18n-title="lib.refreshTitle">刷新</button> ·
         <button id="langBtn" class="linklike" data-i18n="lib.langSwitch" data-i18n-title="lib.langTitle">English</button>
         <span id="installWrap"> ·
           <button id="installBtn" class="linklike" data-i18n="lib.installHint">加入主屏幕</button>
         </span>
       </p>
-      <!-- 版本紀錄 (paintRelnotes): /releases.json 的 reader-facing 行 -->
-      <div id="relnotesPanel" class="muted small" hidden></div>
     </section>
 
     <!-- the install guide (renderInstallGuide) -->
     <section id="guideScreen" class="library" hidden>
       <h1><span class="brand">dogear</span></h1>
       <h2 data-i18n="guide.h">加入主屏幕</h2>
-      <p class="muted" data-i18n="guide.why">安装成 App 之后全屏打开、离线阅读更可靠，也才能收到新书通知。</p>
+      <p class="muted" data-i18n="guide.why">安装成 App 之后全屏打开，离线阅读也更可靠。</p>
       <ol id="guideIos" class="guide-steps">
         <li data-i18n="guide.ios1">在 Safari 点底部的分享按钮（方框加向上箭头）。</li>
         <li data-i18n="guide.ios2">往下滑，选“加入主屏幕”，再按“加入”。</li>
@@ -120,7 +103,7 @@
     <!-- upload a book (openUpload): parsed in the browser, uploaded chapter by chapter -->
     <section id="uploadScreen" class="library" hidden>
       <h1><span class="brand">dogear</span></h1>
-      <h2 data-i18n="up.h">上传书</h2>
+      <h2 data-i18n="up.h">管理书籍</h2>
       <p class="muted" data-i18n="up.pick">选择 TXT 或 EPUB 文件。解析在这台设备上完成，再逐章上传到 WebDAV。</p>
       <p><input id="upFile" type="file" accept=".txt,.epub,text/plain,application/epub+zip"></p>
       <div id="upForm" hidden>
@@ -154,7 +137,6 @@
   </div>
   <!-- classic script, before app.js: it defines the t() every string above
        goes through, and app.js is not a module -->
-  <script src="/boot.js"></script>
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>

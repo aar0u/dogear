@@ -21,6 +21,7 @@ pnpm install
 node scripts/dev-mock.mjs     # 内存 WebDAV + wrangler dev，访问密码 dev-key
 node scripts/test-api.mjs     # Worker 测试
 node scripts/test-epub.mjs    # EPUB 解析测试
+node scripts/test-tts-core.mjs # 朗读分段测试
 ```
 
 用真实 WebDAV 开发：复制 `.dev.vars.example` 为 `.dev.vars` 并填写，`pnpm exec wrangler dev`。`node scripts/check-dav.mjs` 可以先检查 WebDAV 账号是否可用。
@@ -40,11 +41,12 @@ pnpm exec wrangler secret bulk .dev.vars
 
 ## 添加书
 
-在书架页脚点「上传书」，选择 TXT 或 EPUB，确认书名和作者后开始。
+在书架页脚点「管理书籍」，选择 TXT 或 EPUB，确认书名和作者后开始。
 
 - 上传期间请保持页面打开。使用免费 WebDAV 时，一本近千章的书可能需要约 30 分钟。
 - 上传中断后请重新上传。不支持断点续传，未传完的书不会出现在书架上。
 - 已上传的书不会自动重新分章。如需替换旧书，请先记下阅读位置；替换不会继承旧书的进度和书签。
+- EPUB 里的封面会一起上传。已上传的书在「书架上的书」里点「封面」更换，可以选图片或带封面的 EPUB，不用重传章节。
 
 命令行也可以用（同样的解析和分章逻辑）：
 

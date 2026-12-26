@@ -21,8 +21,8 @@
 //   Firefox happily chain play() from the `ended` handler in background.
 // - WASM (offline, wasm-tts.mjs): wasmtts's Matcha zh-en in a worker — no
 //   network after the one-time voice pack download. The reader's DEFAULT when
-//   the pack is in the cache (downloaded by /wasmtest or the pill, never
-//   silently — ▶ must not quietly pull ~140 MB over cellular). localStorage
+//   the pack is in the cache (downloaded by the pill, never silently — ▶
+//   must not quietly pull ~140 MB over cellular). localStorage
 //   dogear_tts picks the default engine, "offline" (default) or "online"; the
 //   other one is the fallback (see ttsPref). Playback is wasmtts's own
 //   continuous-stream-player on the reader's one blessed element: the same
@@ -115,16 +115,13 @@ function ttsUrl(file, idx) {
 let packNoticed = false; // the voice-pack pill, at most once per session
 
 // A reading that lands on an online engine says why, once, with the fix one
-// tap away — the voice pack is a reader feature, not diagnostic-page lore
-// (owner, 2026-08-15). Two flavors of one pill: a device that HAD the pack
+// tap away. Two flavors of one pill: a device that HAD the pack
 // and lost it to a model bump (packReady turns false on a phone that did
 // nothing wrong) gets 「需要更新」, because a silent fallback reads as the
 // app losing a feature it used to have; a device that never held the pack
-// gets the plain offer, because the only other way it would ever learn the
-// offline voice exists is finding /wasmtest by hand.
+// gets the plain offer.
 //
-// The tap downloads in place (the same downloadPack /wasmtest runs) instead
-// of leaving the book, and the button names the megabytes, so the cellular
+// The tap downloads in place and the button names the megabytes, so the cellular
 // guarantee — no silent ~145 MB — still holds. Narration keeps playing on
 // the online engine meanwhile; the offline one takes over at the next ▶
 // (closePlayer re-picks).
@@ -214,7 +211,6 @@ function toggleTtsPref() {
   if (!packOk) { noticePack(true); return; }
   const next = ttsPref() === "online" ? "offline" : "online";
   try { localStorage.setItem("dogear_tts", next); } catch { /* private mode: this session only */ }
-  wlog(`預設引擎 → ${next}`);
   if (!player.on) return;
   const off = state.off;
   closePlayer();
@@ -230,7 +226,7 @@ function startPlayer(off) {
   $("#audioBtn")?.classList.add("active");
   // 線上為預設、離線為備援: with no network at ▶ the fallback starts at once
   // instead of a stream that can only fail
-  if (!wasmOn && packOk && !navigator.onLine) { wasmOn = true; wlog("▶ 無網路 → 離線引擎"); }
+  if (!wasmOn && packOk && !navigator.onLine) wasmOn = true;
   noticePack();
   // bless the element(s) inside this tap: iOS only lets an element play()
   // outside a gesture (chunk swaps happen on `ended`) after it has played
@@ -281,9 +277,6 @@ function ensureAudio() {
   player.standby = makeAudio();
 }
 
-// The two elements swap roles as chunks advance and share these handlers;
-// events from whichever is standby are ignored, except a failed preload,
-// which drops the preload so playChunk falls back to a fresh load.
 // ---------- speaking speed ----------
 //
 // Every engine plays through an HTMLAudioElement, so the speed is the elements'
@@ -356,6 +349,9 @@ function paintSleep() {
   btn.classList.toggle("active", !!sleepMin);
 }
 
+// The two elements swap roles as chunks advance and share these handlers;
+// events from whichever is standby are ignored, except a failed preload,
+// which drops the preload so playChunk falls back to a fresh load.
 function makeAudio() {
   const a = new Audio();
   a.preload = "auto";
@@ -654,7 +650,6 @@ function playerPlayPause() {
 }
 
 export function closePlayer() {
-  if (useWasm() && wasm.player) wlog("關閉");
   player.on = false;
   player.playing = false;
   player.chapIdx = -1;
@@ -719,18 +714,14 @@ function ensureStreamEl() {
   a.addEventListener("playing", () => {
     player.playing = true; player.status = "";
     if (msn) msn.playbackState = "playing";
-    slog("播放");
     updatePlayerBar();
   });
   a.addEventListener("pause", () => {
     player.playing = false;
     if (msn) msn.playbackState = "paused";
-    slog("暫停");
     updatePlayerBar();
   });
-  // 待料 = the timeline ran dry; 停滯 = the element gave up waiting for it
-  a.addEventListener("waiting", () => { player.status = "loading"; slog("待料"); updatePlayerBar(); });
-  a.addEventListener("stalled", () => slog("停滯"));
+  a.addEventListener("waiting", () => { player.status = "loading"; updatePlayerBar(); });
   a.addEventListener("timeupdate", onStreamTime);
   // the unlock silence (data: URI) also ends — only a real stream ending
   // means the whole book finished
@@ -774,8 +765,7 @@ function streamPlayFrom(ci, off) {
   off = sentenceAlign(chunks, off);
   const k = ttsCore.chunkIndexFor(chunks, off);
   startFloor = off;
-  wlog(`start ci${ci} k${k} off${off} 線上串流`);
-  hbStart();
+  watchdogStart();
   streamStart(ci, k, off);
 }
 
@@ -805,8 +795,7 @@ function streamStart(ci, k, off = -1) {
     feedStream(gen);
   });
   // the managed source tells us when it wants data (incl. from lock screen)
-  ms.addEventListener("startstreaming", () => { slog("要料"); feedStream(gen); });
-  ms.addEventListener("endstreaming", () => slog("停料"));
+  ms.addEventListener("startstreaming", () => feedStream(gen));
   stream.el.src = url;
   player.status = "loading";
   stream.el.play().catch(() => { player.status = "error"; updatePlayerBar(); });
@@ -853,7 +842,6 @@ async function feedStream(gen) {
     // opens the offline one on the same element
     if (packOk && player.on && (!navigator.onLine || e instanceof TypeError)
         && bufferedEnd(stream.sb) - stream.el.currentTime < 30) {
-      wlog(`線上斷 ${e?.message ?? e} → 離線引擎`);
       wasmOn = true;
       wasmPlayFrom(state.idx, state.off);
       flashStatus(t("player.fellBack", t("player.engOffline")));
@@ -975,7 +963,7 @@ function onStreamTime() {
       state.idx = seg.ci;
       state.off = off;
       stream.pendingOpen = true;
-      savePos("player");
+      savePos();
       return;
     }
     stream.pendingOpen = false;
@@ -1010,12 +998,10 @@ function streamSeekTo(ci, off) {
 // element and keeps the lock-screen rules — the heartbeat watchdog (nudge,
 // then rebuild at the current unit), the 5-minute chain death (only pause()
 // is a user pause; a system pause is "suspended" and auto-resumes on
-// return), Media Session — that were found on this app's phone and moved
-// upstream so they are tested there (the ledger: DESIGN.md → TTS). What
-// stays here is the reader's side of the contract: chapter text → sentence
-// spans (ttsPrompt on each prompt, offsets kept raw), the next chapter when
-// one runs out (`more`) and a chapter again when the player rebuilds in one
-// the producer has left (`restore`), the timeline position → (chapter,
+// return), Media Session. What stays here is the reader's side of the
+// contract: chapter text → sentence spans (ttsPrompt on each prompt, offsets
+// kept raw), the next chapter when one runs out (`more`) and a chapter again
+// when the player rebuilds in one the producer has left (`restore`), the timeline position → (chapter,
 // char) → bookmark, highlight and page-follow, ⏮/⏭ at chunk grain, and the
 // engine fallbacks.
 
@@ -1027,98 +1013,34 @@ export const wasm = {
   primed: null,       // {ci, sentence}: the unit synthesized ahead of ▶ (wasmPrime)
 };
 
-// ---- flight recorder ----------------------------------------------------
-// Background/lock behaviour only exists on the phone and the phone has no
-// console: while a listening session runs, mirror the /wasmtest timeline into
-// /api/testlog (page=player) — unit synth ×N, play()/播畢 with visibility,
-// media-element transitions, queue depth heartbeat. A log that stops mid-line
-// with no error is itself the diagnosis (iOS killed or suspended the page).
-// Read back with /api/testlog?page=player.
-//
-// Both stream engines record, not just the wasm one: they share the element
-// and the MediaSource discipline, so "the online engine did the same thing" is
-// what separates a platform rule from an engine bug — and there is no other
-// way to find that out from an iPhone.
-const wlog = (() => {
-  let buf = [], timer = 0, t0 = 0, device = "";
-  try { device = localStorage.getItem("dogear_uid") ?? ""; } catch { /* private mode */ }
-  const flush = () => {
-    timer = 0;
-    if (!buf.length) return;
-    const body = JSON.stringify({ page: "player", device, data: buf.join("\n") });
-    buf = [];
-    try {
-      if (!navigator.sendBeacon?.("/api/testlog", new Blob([body], { type: "application/json" })))
-        fetch("/api/testlog", { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
-    } catch { /* offline is fine */ }
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (!t0) return; // never used — stay silent
-    line("vis=" + document.visibilityState);
-    if (document.visibilityState === "hidden") { clearTimeout(timer); flush(); }
-  });
-  addEventListener("pagehide", () => { if (t0) { clearTimeout(timer); flush(); } });
-  function line(s) {
-    if (!t0) t0 = performance.now();
-    buf.push(((performance.now() - t0) / 1000).toFixed(1) + "s " + s);
-    if (!timer) timer = setTimeout(flush, 1500);
-  }
-  return line;
-})();
-
-// One line of media-element truth, for exactly the lock-screen/background
-// question: of "iOS paused us", "the timeline ran dry" and "the page was
-// frozen", which actually happened. The third has no event to listen for — it
-// shows as a GAP in the recorder's own clock — which is why the dull lines earn
-// their place as much as the alarming ones. 段 is the buffered range count: a
-// timeline the media stack purged under us looks different from one we simply
-// stopped feeding.
-function slog(what) {
-  if (!player.on) return; // teardown pauses the element; that is not news
-  const a = stream.el;
-  const ahead = stream.sb && a ? Math.max(0, bufferedEnd(stream.sb) - a.currentTime) : 0;
-  wlog(`${what} @${(a?.currentTime ?? 0).toFixed(0)}s 緩${ahead.toFixed(0)}s 段${stream.sb?.buffered.length ?? 0}`
-    + ` vis=${document.visibilityState}`
-    + (stream.ms && "streaming" in stream.ms ? ` 串${stream.ms.streaming}` : ""));
-}
-
-// The ONLINE timeline's watchdog. The offline engine's heartbeat, nudge and
-// rebuild live in wasmtts's player now (the rule below was the finding it
-// was built from) — hbStart stands down under it, or the log would beat twice.
-let hb = 0, hbCt = -1, hbStuck = 0;
-function hbStart() {
-  if (hb || useWasm()) return;
-  hbCt = -1;
-  hbStuck = 0;
-  hb = setInterval(() => {
-    if (!player.on || useWasm()) { clearInterval(hb); hb = 0; return; }
+// The ONLINE timeline's stall watchdog; the offline engine's lives in
+// wasmtts's player. Measured on device (2026-08-08, iOS 18.7): a lock-screen
+// pause/resume cycle can leave the element claiming "playing" with
+// currentTime frozen and 90 s buffered — for minutes, surviving further
+// pause/play cycles and visibility changes. Ran-dry is not this (it has no
+// buffer ahead); pause is not this. Two beats stuck = ~20 s: nudge the
+// pipeline with a micro-seek first, rebuild the stream at the narration
+// position if the nudge moved nothing.
+let watchdog = 0, lastCt = -1, stuckBeats = 0;
+function watchdogStart() {
+  if (watchdog || useWasm()) return;
+  lastCt = -1;
+  stuckBeats = 0;
+  watchdog = setInterval(() => {
+    if (!player.on || useWasm()) { clearInterval(watchdog); watchdog = 0; return; }
     const onStream = !!stream.ms;
-    const played = onStream && player.playing && stream.el ? `@${stream.el.currentTime.toFixed(0)}s` : "無";
-    const buffered = onStream && stream.sb && stream.el
-      ? `緩${Math.max(0, bufferedEnd(stream.sb) - stream.el.currentTime).toFixed(0)}s ` : "";
-    wlog(`♥ vis=${document.visibilityState} 播=${played} ${buffered}`);
-
-    // Stall watchdog. Measured on device (2026-08-08, iOS 18.7): a lock-screen
-    // pause/resume cycle can leave the element claiming "playing" with
-    // currentTime frozen and 90 s buffered — for minutes, surviving further
-    // pause/play cycles and visibility changes. Ran-dry is not this (it has no
-    // buffer ahead, and 待料 already names it); pause is not this. Two beats
-    // stuck = ~20 s: nudge the pipeline with a micro-seek first, rebuild the
-    // stream at the narration position if the nudge moved nothing.
     const ct = onStream && stream.el ? stream.el.currentTime : -1;
     const ahead = onStream && stream.sb ? bufferedEnd(stream.sb) - ct : 0;
-    if (player.playing && ct >= 0 && !stream.el.paused && Math.abs(ct - hbCt) < 0.05 && ahead > 2) {
-      if (++hbStuck === 1) {
-        wlog(`卡死 @${ct.toFixed(1)}s 緩${ahead.toFixed(0)}s — 推一下`);
+    if (player.playing && ct >= 0 && !stream.el.paused && Math.abs(ct - lastCt) < 0.05 && ahead > 2) {
+      if (++stuckBeats === 1) {
         stream.el.currentTime = ct + 0.01;
         stream.el.play().catch(() => { /* bar shows state */ });
       } else {
-        wlog(`卡死未解 — 重建 ci${state.idx} off${state.off}`);
-        hbStuck = 0;
+        stuckBeats = 0;
         streamPlayFrom(state.idx, state.off);
       }
-    } else hbStuck = 0;
-    hbCt = ct;
+    } else stuckBeats = 0;
+    lastCt = ct;
   }, 10000);
 }
 
@@ -1157,11 +1079,9 @@ async function wasmPrime() {
   const sentence = wasmTts.chunkIndexFor(p.segments, off);
   wasm.primed = { ci, sentence };
   try {
-    const m = await p.prime({ offset: off });
-    if (m && wasm.primed?.ci === ci) wlog(`預熱 ci${ci} 句${sentence} ${Math.round(m.phases?.totalMs ?? 0)}ms`);
-  } catch (e) {
+    await p.prime({ offset: off });
+  } catch {
     if (wasm.primed?.ci === ci) wasm.primed = null;
-    wlog(`預熱失敗 ${e?.message ?? e}`);
   }
 }
 
@@ -1196,7 +1116,6 @@ function wasmPlayFrom(ci, off) {
   player.status = "loading"; // first audio lands when unit 1 is synthesized
   updatePlayerBar();
   setMediaSession();
-  wlog(`start ci${ci} k${player.chunkIdx} off${off} wasmtts`);
 
   const p = wasmTts.ensureProducer();
   // the primed unit stands when ▶ lands in its sentence — setSegments/seekTo
@@ -1207,7 +1126,6 @@ function wasmPlayFrom(ci, off) {
     p.setSegments(chapterSegments(ci, text), { tag: ci });
     p.seekTo(off);
   }
-  wlog(primed ? "預熱單位直接上" : "無預熱");
   wasm.primed = null;
   // the next chapter when this one's sentences run out — fetched on demand;
   // null at the book's end, which ends the timeline (`ended` closes the player)
@@ -1229,20 +1147,13 @@ function wasmPlayFrom(ci, off) {
     mediaSession: { handlers: { previoustrack: () => skipParagraph(-1), nexttrack: () => skipParagraph(1) } },
     onUpdate: onWasmUpdate,
     onSegment: onWasmSegment,
-    onStall: (e) => wlog(`看門狗 ${e.phase} @${Math.round(e.playhead ?? 0)}s`),
-    onLog: ({ code, message, detail }) =>
-      wlog(`[${code}] ${message}${detail && Object.keys(detail).length ? ` ${JSON.stringify(detail)}` : ""}`),
   });
-  wasm.player.start().catch((e) => {
+  wasm.player.start().catch(() => {
     if (gen !== wasm.gen) return;
-    wlog(`stream play() 拒 ${e?.name} vis=${document.visibilityState}`);
     player.status = "error";
     updatePlayerBar();
   });
-  wasmTts.ensureEngine().then(() => {
-    const i = wasmTts.engineInfo;
-    if (gen === wasm.gen) wlog(`引擎 ${i.tag} ${i.threads}緒 詞典${i.lexiconSize} 規則表${i.rules} 規則${i.contextualRules}`);
-  }).catch((e) => wasmFallback(gen, `引擎失敗 ${e?.message ?? e}`));
+  wasmTts.ensureEngine().catch((e) => wasmFallback(gen, `引擎失敗 ${e?.message ?? e}`));
 }
 
 // The online engine takes over: end this timeline first, then open the
@@ -1252,7 +1163,6 @@ function wasmPlayFrom(ci, off) {
 function wasmFallback(gen, why) {
   if (gen !== wasm.gen || !player.on || !navigator.onLine) return;
   console.warn("wasm-tts unavailable, falling back:", why);
-  wlog(`${why} → 回線上引擎`);
   wasmStop();
   wasmOn = false;
   playFrom(state.idx, state.off);
@@ -1324,7 +1234,7 @@ function wasmPosition(ci, off) {
       state.idx = ci;
       state.off = off;
       wasm.pendingOpen = true;
-      savePos("player");
+      savePos();
       return;
     }
     wasm.pendingOpen = false;
@@ -1364,7 +1274,6 @@ function buildPlayerBar() {
   document.body.append(
     el("div", { id: "playerbar", class: "playerbar" },
       el("button", { class: "iconbtn", id: "ppBtn", title: t("player.playPause"), onclick: playerPlayPause }, "⏸"),
-      // ids, not titles, are what the e2e suites click (titles follow the UI language)
       el("button", { class: "iconbtn", id: "backBtn", title: t("player.back"), onclick: () => skipParagraph(-1) }, "⏮"),
       el("button", { class: "iconbtn", id: "fwdBtn", title: t("player.forward"), onclick: () => skipParagraph(1) }, "⏭"),
       el("button", { class: "iconbtn ratebtn", id: "rateBtn", title: t("player.rate", ttsRate()), onclick: cycleRate }, `${ttsRate()}×`),
@@ -1432,7 +1341,7 @@ function reportOffset(off) {
   }
   state.off = off;
   updateProgress();
-  savePos("player");
+  savePos();
   markSpoken(off);
   // follow the narration unless the user scrolled away recently
   if (Date.now() - lastUserScroll() > 5000) followScroll(off);
@@ -1524,5 +1433,5 @@ function setMediaSession() {
   ms.setActionHandler("nexttrack", () => skipParagraph(1));
 }
 
-// debug handle: e2e assertions and the remote-inspector device pass
+// debug handle for the remote inspector
 globalThis.dogearPlayer = { player, stream, wasm, useStream, useWasm, ttsPref };
