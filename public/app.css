@@ -59,6 +59,7 @@ body {
   color: var(--fg);
   /* keep pan/pinch but drop double-tap zoom — rapid page-taps must not zoom */
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; /* no blue or grey flash over a tapped control */
   font-family: "LXGW WenKai", Georgia, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -869,10 +870,8 @@ kbd {
 /* ---------- touch ---------- */
 
 /* The book text stays selectable (long-press to copy or look a word up); a tap
-   that turns the page must not select anything, which handleTap enforces. */
-#content { -webkit-tap-highlight-color: transparent; }
-
-/* The controls are never text: a tap on the title in the top bar, or on the
+   that turns the page must not select anything, which handleTap enforces.
+   The controls are never text: a tap on the title in the top bar, or on the
    progress line in the bottom one, must not select it. */
 .topbar, .botnav, .playerbar, .toc, #settingsPanel, #kbdHelp, .jumpnote, #syncchip, #tapzones {
   -webkit-user-select: none;
