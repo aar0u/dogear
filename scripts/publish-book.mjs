@@ -19,8 +19,6 @@ import {
   buildManifest, newBookId, piecesToEntries, shortSlug, splitTextIntoPieces,
 } from "../public/split-core.mjs";
 
-export { decodeText };
-
 export function loadDevVars() {
   const file = join(fileURLToPath(new URL("..", import.meta.url)), ".dev.vars");
   if (!existsSync(file)) return;
@@ -30,20 +28,22 @@ export function loadDevVars() {
   }
 }
 
-export async function publishText(dav, text, { title, author = "", slug } = {}) {
-  const { pieces, headingCount } = splitTextIntoPieces(text, { bookTitle: title });
-  return { ...(await publishPieces(dav, pieces, { title, author, slug })), headingCount };
+export async function publishText(dav, bytes, { title, author = "", slug } = {}) {
+  const { pieces, headingCount } = splitTextIntoPieces(decodeText(bytes), { bookTitle: title });
+  const source = { file: "source.txt", bytes, type: "text/plain" };
+  return { ...(await publishPieces(dav, pieces, { title, author, slug, source })), headingCount };
 }
 
 export async function publishEpub(dav, bytes, { title, author, slug } = {}) {
   const book = parseEpub(unzipSync(new Uint8Array(bytes)));
   if (!book.chapters.length) throw new Error("no readable chapters in this EPUB");
   return publishPieces(dav, book.chapters, {
-    title: title ?? (book.title || "untitled"), author: author ?? book.author, slug, cover: book.cover,
+    title: title ?? (book.title || "untitled"), author: author ?? book.author, slug, cover: book.cover, images: book.images,
+    source: { file: "source.epub", bytes, type: "application/epub+zip" },
   });
 }
 
-async function publishPieces(dav, pieces, { title, author = "", slug, cover = null }) {
+async function publishPieces(dav, pieces, { title, author = "", slug, cover = null, images = [], source }) {
   const entries = piecesToEntries(pieces);
   if (!entries.length) throw new Error("no text to publish");
 
@@ -55,19 +55,22 @@ async function publishPieces(dav, pieces, { title, author = "", slug, cover = nu
   }
   const id = newBookId();
   const finalSlug = slug ?? shortSlug(title, taken);
-  const manifest = { ...buildManifest({ id, slug: finalSlug, title, entries }), ...(author ? { author } : {}) };
+  const manifest = {
+    ...buildManifest({ id, slug: finalSlug, title, entries }), ...(author ? { author } : {}), source: source.file,
+  };
 
   const upload = (e) => dav.put(`books/${id}/${e.file}`, e.body, "text/plain; charset=utf-8");
-  // the first file alone: it creates the folders, which parallel requests would race to create
-  await upload(entries[0]);
-  let next = 1;
-  let done = 1;
+  // one file alone first: it creates the folders, which parallel requests would race to create
+  await dav.put(`books/${id}/${source.file}`, source.bytes, source.type);
+  let next = 0;
+  let done = 0;
   await Promise.all(Array.from({ length: 4 }, async () => {
     while (next < entries.length) {
       await upload(entries[next++]);
       if (++done % 50 === 0) console.log(`uploaded ${done}/${entries.length}`);
     }
   }));
+  for (const { file, bytes } of images) await dav.put(`books/${id}/${file}`, bytes, "image/jpeg");
   if (cover) await dav.put(`books/${id}/cover.jpg`, cover, "image/jpeg");
   await dav.putJson(`books/${id}/manifest.json`, manifest);
   return { id, slug: finalSlug, chapters: entries.length, totalChars: manifest.totalChars };
@@ -101,7 +104,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const result = extname(file).toLowerCase() === ".epub"
     ? await publishEpub(dav, bytes, { title, author, slug })
-    : await publishText(dav, decodeText(bytes), { title: title ?? basename(file, extname(file)), author, slug });
+    : await publishText(dav, bytes, { title: title ?? basename(file, extname(file)), author, slug });
   console.log(`published ${result.slug} (${result.id}): ${result.chapters} chapters, ${result.totalChars} chars`);
   if (result.headingCount < 3) console.warn("warning: fewer than 3 chapter headings found; the book is one chapter");
 }

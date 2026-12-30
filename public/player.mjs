@@ -1,6 +1,5 @@
 // dogear TTS player: all playback engines, the player bar,
-// and MediaSession. app.js preloads this module at reader init and wires
-// the reader internals in via init(deps); everything else stays private.
+// and MediaSession. app/narration.mjs loads this module, once the reader is up.
 //
 // The worker synthesizes ~280-char chunks on demand (/api/tts/...) and the
 // shared chunker in tts-core.mjs keeps both sides' offsets identical. While
@@ -30,6 +29,13 @@
 //   rules this app found on its phone and handed upstream (watchdog, the
 //   5-minute chain death, Media Session) — see the WASM section below.
 
+import { t } from "/i18n.js";
+import { state } from "/app/book.mjs";
+import { fetchChapter, openChapter, updateProgress } from "/app/chapter.mjs";
+import { lastUserScroll } from "/app/narration.mjs";
+import { flush, savePos } from "/app/position.mjs";
+import { followScroll, highlightSentence, pageStartOffset } from "/app/text.mjs";
+import { $, el, icon, showNote } from "/app/ui.mjs";
 import * as ttsCore from "/tts-core.mjs";
 import * as wasmTts from "/wasm-tts.mjs";
 import { createContinuousStreamPlayer } from "/vendor/wasmtts/continuous-stream-player.mjs";
@@ -66,24 +72,14 @@ function pickEngine() {
 }
 pickEngine();
 
-// reader internals, injected once by app.js
-let $, el, state, fetchChapter, openChapter, savePos, flush, updateProgress,
-  followScroll, pageStartOffset, highlightSentence, lastUserScroll;
-
-export function init(deps) {
-  if ($) return; // both load paths in app.js may race; first wins
-  ({ $, el, state, fetchChapter, openChapter, savePos, flush,
-    updateProgress, followScroll, pageStartOffset, highlightSentence,
-    lastUserScroll } = deps);
-  // a page turn moves where ▶ would start (the page on screen): re-prime
-  // once the reader settles — a no-op when the page still starts in the
-  // primed sentence, one sentence of worker time otherwise
-  let primeTimer = 0;
-  document.addEventListener("scroll", () => {
-    clearTimeout(primeTimer);
-    primeTimer = setTimeout(wasmPrime, 1500);
-  }, { capture: true, passive: true });
-}
+// a page turn moves where ▶ would start (the page on screen): re-prime
+// once the reader settles — a no-op when the page still starts in the
+// primed sentence, one sentence of worker time otherwise
+let primeTimer = 0;
+document.addEventListener("scroll", () => {
+  clearTimeout(primeTimer);
+  primeTimer = setTimeout(wasmPrime, 1500);
+}, { capture: true, passive: true });
 
 export const player = {
   on: false,       // listening session active (bar visible)
@@ -133,9 +129,9 @@ function noticePack(force = false) {
   if ((packNoticed && !force) || useWasm()) return;
   // Cache Storage exists only on https or localhost. Elsewhere (a plain
   // http://192.168.x.x address) the pack downloads fine and is thrown away, so
-  // the offer would come back every time — say why instead of offering it.
+  // the offer would come back every time — no offer there, only the reason when asked.
   if (!("caches" in window)) {
-    packNoticed = true;
+    if (!force) return;
     const note = showNote(t("player.packInsecure"));
     setTimeout(() => note.remove(), 12_000);
     return;
@@ -1041,9 +1037,16 @@ function watchdogStart() {
 // so meta.start/end are the reader's own offsets (the ones p[data-off] and
 // the highlight use); each sentence's prompt is cleaned by ttsPrompt the way
 // the online engines' chunks are (layout whitespace → 「，」 between Han).
+// A span with nothing to say (a note marker upstream split off after its
+// sentence) joins the one before it.
 function chapterSegments(ci, text) {
-  return wasmTts.sentenceSpans(text)
-    .map((s) => ({ text: ttsCore.ttsPrompt(s.text), start: s.start, end: s.end, tag: ci }));
+  const segments = [];
+  for (const s of wasmTts.sentenceSpans(text)) {
+    const prompt = ttsCore.ttsPrompt(s.text);
+    if (!prompt && segments.length) segments.at(-1).end = s.end;
+    else segments.push({ text: prompt, start: s.start, end: s.end, tag: ci });
+  }
+  return segments;
 }
 
 function wasmStop() {
@@ -1062,8 +1065,8 @@ function wasmStop() {
 // cold engine (see engineWarm) and nothing without the chapter text. A ▶
 // elsewhere just voids it.
 async function wasmPrime() {
-  if (!wasmOn || player.on || !wasmTts.engineWarm() || !state?.manifest) return;
-  const ci = state.idx, off = pageStartOffset?.() ?? state.off;
+  if (!wasmOn || player.on || !wasmTts.engineWarm() || !state.manifest) return;
+  const ci = state.idx, off = pageStartOffset() ?? state.off;
   const text = state.cache.get(state.manifest.chapters[ci]?.file);
   if (text === undefined) return;
   const p = wasmTts.ensureProducer();
@@ -1337,7 +1340,7 @@ function reportOffset(off) {
   savePos();
   markSpoken(off);
   // follow the narration unless the user scrolled away recently
-  if (Date.now() - lastUserScroll() > 5000) followScroll(off);
+  if (Date.now() - lastUserScroll > 5000) followScroll(off);
 }
 
 // A reading always starts on the first character of a sentence — the one

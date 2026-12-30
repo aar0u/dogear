@@ -4,7 +4,9 @@
 // only runs for /api/* and /books/* (see run_worker_first in wrangler.jsonc).
 //
 // WebDAV layout under DAV_URL/DAV_ROOT:
-//   books/<id>/manifest.json, books/<id>/<NNNN_title>.txt, books/<id>/cover.jpg
+//   books/<id>/manifest.json, books/<id>/<NNNN_title>.txt, books/<id>/cover.jpg,
+//   books/<id>/image-<NNNN>.jpg (the pictures inside its chapters),
+//   books/<id>/source.epub or source.txt (the file the book was made from)
 //   state/pos/<id>.json     {chapter, char_off, updated_at}
 //   state/marks/<id>.json   {marks: [...], updated_at}
 //   state/settings.json     {data, updated_at}
@@ -14,9 +16,8 @@ import { PACK_NAMES } from "../public/vendor/wasmtts/pack-manifest.mjs";
 import { edgeSynthesize } from "./edge-tts.js";
 import { makeDav } from "./dav.js";
 
-const USER = "me";
 const ID_RE = /^[\w一-鿿぀-ヿ-]{1,64}$/u;
-const FILE_RE = /^[^/\\]{1,120}\.(?:txt|json|jpe?g|png|webp)$/u;
+const FILE_RE = /^[^/\\]{1,120}\.(?:txt|epub|json|jpe?g|png|webp)$/u;
 const LIBRARY_TTL_MS = 20_000;
 
 function json(data, status = 200, extra = {}) {
@@ -48,15 +49,8 @@ function readerKey(request, url) {
   return url.searchParams.get("key");
 }
 
-async function authenticate(request, env, url) {
-  return (await keyMatches(env, readerKey(request, url))) ? { user: USER, label: "" } : null;
-}
-
-async function handleAuth(request, env, url, who) {
-  if (request.method === "GET") {
-    if (!who) return json({ error: "unauthorized" }, 401);
-    return json({ user: who.user, label: who.label }, 200, { "cache-control": "no-store" });
-  }
+// trade the key for the cookie that carries it
+async function handleAuth(request, env, url) {
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
   let body;
   try {
@@ -69,7 +63,7 @@ async function handleAuth(request, env, url, who) {
   if (!(await keyMatches(env, key))) return json({ error: "unauthorized" }, 401);
   // Secure only on https: a Secure cookie is dropped on plain-http wrangler dev
   const secure = url.protocol === "https:" ? "; Secure" : "";
-  return json({ ok: true, user: USER, label: "" }, 200, {
+  return json({ ok: true }, 200, {
     "set-cookie": `dogear_key=${encodeURIComponent(key)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`,
     "cache-control": "no-store",
   });
@@ -87,10 +81,9 @@ export default {
         path === "/api/position" || path === "/api/settings" || path === "/api/bookmarks" ||
         path.startsWith("/api/tts/") || path.startsWith("/books/") ||
         path.startsWith("/api/upload/") || path === "/api/upload-cleanup";
-      const who = gated || path === "/api/auth" ? await authenticate(request, env, url) : null;
-      if (gated && !who) return json({ error: "unauthorized" }, 401);
+      if (gated && !(await keyMatches(env, readerKey(request, url)))) return json({ error: "unauthorized" }, 401);
 
-      if (path === "/api/auth") return await handleAuth(request, env, url, who);
+      if (path === "/api/auth") return await handleAuth(request, env, url);
       if (path === "/api/books") return await listBooks(request, env);
       if (path.startsWith("/api/books/")) return await resolveBook(request, env, path);
       if (path === "/api/position") return await handlePosition(request, env, url);
@@ -138,9 +131,11 @@ async function loadLibrary(env) {
       slug: typeof m.slug === "string" && m.slug ? m.slug : d.name,
       title: m.title || d.name,
       author: m.author || "",
+      source: m.source,
       chapters: m.chapters.length,
       totalChars: Number(m.totalChars) || 0,
       chapterChars: m.chapters.map((c) => Number(c.chars) || 0),
+      chapterTitles: m.chapters.map((c) => c.title),
     };
   });
   const books = manifests.filter(Boolean);
@@ -157,6 +152,7 @@ async function listBooks(request, env) {
     const out = {
       id: b.id, slug: b.slug, title: b.title,
       ...(b.author ? { author: b.author } : {}),
+      ...(b.source ? { source: b.source } : {}),
       chapters: b.chapters, totalChars: b.totalChars,
     };
     const pos = positions[i];
@@ -165,8 +161,10 @@ async function listBooks(request, env) {
       for (let c = 0; c < Math.min(pos.chapter, b.chapterChars.length); c++) before += b.chapterChars[c];
       out.progress = {
         chapter: pos.chapter,
+        title: b.chapterTitles[pos.chapter],
         updatedAt: pos.updated_at,
-        pct: Number(Math.min(100, ((before + pos.char_off) / b.totalChars) * 100).toFixed(1)),
+        // not rounded: the shelf reads exactly 0 as "not started"
+        pct: Math.min(100, ((before + pos.char_off) / b.totalChars) * 100),
       };
     }
     return out;
@@ -187,8 +185,27 @@ async function deleteBook(env, path) {
   return json({ ok: true });
 }
 
+// PATCH /api/books/<id> {title, author}. The address (slug) and generatedAt stay,
+// so links and the chapters already cached under it keep working.
+async function editBook(request, env, path) {
+  const id = decodeURIComponent(path.slice("/api/books/".length));
+  if (!ID_RE.test(id)) return json({ error: "bad key" }, 400);
+  const body = await readBody(request);
+  const text = (v, max) => (typeof v === "string" && v.trim().length <= max ? v.trim() : null);
+  const title = text(body?.title, 200);
+  const author = text(body?.author, 100);
+  if (!title || author === null) return json({ error: "invalid body" }, 400);
+  const dav = makeDav(env);
+  const manifest = await dav.getJson(`books/${id}/manifest.json`);
+  if (!manifest) return json({ error: "not found" }, 404);
+  await dav.put(`books/${id}/manifest.json`, JSON.stringify({ ...manifest, title, author }), "application/json");
+  libraryCache = { at: 0, books: null };
+  return json({ ok: true });
+}
+
 async function resolveBook(request, env, path) {
   if (request.method === "DELETE") return await deleteBook(env, path);
+  if (request.method === "PATCH") return await editBook(request, env, path);
   if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
   const slug = decodeURIComponent(path.slice("/api/books/".length));
   const b = (await loadLibrary(env)).find((x) => x.slug === slug || x.id === slug);
@@ -217,6 +234,7 @@ async function serveBook(request, env, path) {
         : file.endsWith(".png") ? "image/png"
         : file.endsWith(".webp") ? "image/webp"
         : isImage ? "image/jpeg"
+        : file.endsWith(".epub") ? "application/epub+zip"
         : "text/plain; charset=utf-8",
       // chapters are immutable (the reader adds ?v=<manifest.generatedAt> to bust them)
       "cache-control": isManifest ? "public, max-age=60"
@@ -234,6 +252,7 @@ async function serveBook(request, env, path) {
 // and the next upload clears it away.
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // a chapter is capped at 150k chars (~450 KB); a manifest is ~100 KB
+const MAX_SOURCE_BYTES = 40 * 1024 * 1024; // held in memory for retries; an isolate has 128 MB
 const INCOMPLETE_GRACE_MS = 10 * 60 * 1000; // a younger folder may be an upload that is still running
 
 async function handleUpload(request, env, path) {
@@ -253,11 +272,15 @@ async function handleUpload(request, env, path) {
 
   if (request.method !== "PUT") return json({ error: "method not allowed" }, 405);
   const isManifest = file === "manifest.json";
-  const isCover = file === "cover.jpg"; // also accepted for a published book, to change its cover
-  if (!file || file.includes("..") || !FILE_RE.test(file) || !(isManifest || isCover || file.endsWith(".txt")))
+  // the cover is also accepted for a published book, to change it
+  const isPicture = /^(?:cover|image-\d{4,})\.jpg$/.test(file ?? "");
+  const isEpub = file === "source.epub";
+  if (!file || file.includes("..") || !FILE_RE.test(file) || !(isManifest || isPicture || isEpub || file.endsWith(".txt")))
     return json({ error: "bad key" }, 400);
+  const maxBytes = isEpub || file === "source.txt" ? MAX_SOURCE_BYTES : MAX_UPLOAD_BYTES;
+  if (Number(request.headers.get("content-length")) > maxBytes) return json({ error: "too large" }, 413);
   const body = await request.arrayBuffer();
-  if (body.byteLength > MAX_UPLOAD_BYTES) return json({ error: "too large" }, 413);
+  if (body.byteLength > maxBytes) return json({ error: "too large" }, 413);
 
   if (isManifest) {
     let m;
@@ -269,12 +292,13 @@ async function handleUpload(request, env, path) {
     if (m?.id !== id || !Array.isArray(m.chapters) || !m.chapters.length)
       return json({ error: "invalid manifest" }, 400);
   }
-  if (isCover) {
+  if (isPicture) {
     const [a, b, c] = new Uint8Array(body);
     if (a !== 0xff || b !== 0xd8 || c !== 0xff) return json({ error: "not a jpeg" }, 400);
   }
   await dav.put(`books/${id}/${file}`, body,
-    isManifest ? "application/json" : isCover ? "image/jpeg" : "text/plain; charset=utf-8");
+    isManifest ? "application/json" : isPicture ? "image/jpeg"
+      : isEpub ? "application/epub+zip" : "text/plain; charset=utf-8");
   if (isManifest) libraryCache = { at: 0, books: null }; // the new book shows up on the next shelf load
   return json({ ok: true });
 }

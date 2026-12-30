@@ -13,7 +13,7 @@ const env = { DAV_URL: mock.url, DAV_USER: mock.user, DAV_PASS: mock.pass, DAV_R
 const chapters = Array.from({ length: 12 }, (_, i) =>
   `第${i + 1}章 示例章节\n` + "这是一段用于测试排版和朗读的示例文字。".repeat(60 + i * 10).replace(/。/g, "。\n"))
   .join("\n");
-await publishText(makeDav(env), chapters, { title: "示例小说", author: "测试" });
+await publishText(makeDav(env), Buffer.from(chapters), { title: "示例小说", author: "测试" });
 
 const vars = { ...env, READER_KEY: "dev-key" };
 const args = ["wrangler", "dev", "--port", "8787", ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])];

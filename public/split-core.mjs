@@ -250,20 +250,53 @@ export function normalizeBody(text) {
   return kept.join("\n").replace(/\s+$/, "") + "\n";
 }
 
-// pieces → [{ title, file, body, chars }] with normalized bodies and final
-// NNNN_<sanitized-title>.txt filenames; empty pieces are dropped.
+// Formatting marks in the text while a chapter is being built (epub-core.mjs).
+// Unicode noncharacters, so no text can hold them; stored text never does either.
+export const BOLD_ON = "\ufdd0"; // … BOLD_OFF, around a run
+export const BOLD_OFF = "\ufdd1";
+export const CENTER = "\ufdd2"; // opens a line
+export const RIGHT = "\ufdd3"; // opens a line
+export const GAP = "\ufdd4"; // a line of its own: blank, between two scenes
+export const IMAGE = "\ufdd5"; // opens a line of its own: "<file> <width> <height>"
+
+// Takes the marks out of the text. What they said comes back as offsets into the
+// plain body that is left: bold [[start, end]], align [[line start, "center" |
+// "right"]], gaps [line start], images [[line start, file, width, height]], where
+// a gap or an image stands above the line that starts there. A chapter's manifest
+// entry carries only the lists that are not empty.
+function takeFormat(text) {
+  const format = { bold: [], align: [], gaps: [], images: [] };
+  let body = "";
+  let start = 0;
+  for (const part of text.split(/([\ufdd0-\ufdd3]|\ufdd4\n|\ufdd5.*\n)/)) {
+    const at = body.length;
+    if (part === BOLD_ON) start = at;
+    else if (part === BOLD_OFF) format.bold.push([start, at]);
+    else if (part === CENTER) format.align.push([at, "center"]);
+    else if (part === RIGHT) format.align.push([at, "right"]);
+    else if (part[0] === GAP) format.gaps.push(at);
+    else if (part[0] === IMAGE) {
+      const [file, width, height] = part.slice(1).trim().split(" ");
+      format.images.push([at, file, Number(width), Number(height)]);
+    } else body += part;
+  }
+  return { body, format: Object.fromEntries(Object.entries(format).filter(([, list]) => list.length)) };
+}
+
+// pieces → [{ title, file, body, chars, bytes, format }] with normalized bodies and
+// final NNNN_<sanitized-title>.txt filenames; empty pieces are dropped.
 export function piecesToEntries(pieces) {
   const enc = new TextEncoder();
   const entries = [];
   for (const piece of pieces) {
-    const body = normalizeBody(piece.body);
+    const { body, format } = takeFormat(normalizeBody(piece.body));
     if (!body.trim()) continue;
     const i = entries.length;
     const file = `${String(i).padStart(4, "0")}_${safeName(piece.title) || "chapter"}.txt`;
     // chars is what the reader counts progress in; bytes is the stored size
     entries.push({
       title: piece.title, file, body,
-      chars: body.length, bytes: enc.encode(body).length,
+      chars: body.length, bytes: enc.encode(body).length, format,
     });
   }
   return entries;
@@ -276,7 +309,7 @@ export function buildManifest({ id, slug, title, entries }) {
     title,
     charset: "utf-8",
     totalChars: entries.reduce((a, c) => a + c.chars, 0),
-    chapters: entries.map(({ title, file, chars, bytes }) => ({ title, file, chars, bytes })),
+    chapters: entries.map(({ title, file, chars, bytes, format }) => ({ title, file, chars, bytes, ...format })),
     generatedAt: new Date().toISOString(),
   };
 }

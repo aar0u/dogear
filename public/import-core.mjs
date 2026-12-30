@@ -1,4 +1,5 @@
-// The browser supplies EPUB decompression. The CLI also uses decodeText.
+// A picked TXT or EPUB file -> a book ready to upload. The caller supplies the
+// unzip step, as for parseEpub.
 
 import { parseEpub } from "./epub-core.mjs";
 import { splitTextIntoPieces } from "./split-core.mjs";
@@ -18,8 +19,9 @@ export function parseBook({ name, bytes, unzipSync }) {
   const base = name.replace(/\.[^.]+$/, "");
   if (/\.epub$/i.test(name)) {
     const book = parseEpub(unzipSync(bytes));
-    return { title: book.title || base, author: book.author, cover: book.cover, pieces: book.chapters, headingCount: book.chapters.length };
+    const { author, cover, images, chapters } = book;
+    return { title: book.title || base, author, cover, images, pieces: chapters, headingCount: chapters.length };
   }
   const { pieces, headingCount } = splitTextIntoPieces(decodeText(bytes), { bookTitle: base });
-  return { title: base, author: "", pieces, headingCount };
+  return { title: base, author: "", images: [], pieces, headingCount };
 }

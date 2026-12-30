@@ -20,16 +20,39 @@
   <link rel="icon" type="image/png" href="/icons/favicon-48.png">
   <link rel="stylesheet" href="/fonts/wenkai/wenkai.css">
   <link rel="stylesheet" href="/app.css">
+  <!-- Every module app.js reaches, asked for at once: found one import at a
+       time, each level would wait out its own NET_MS on a bad connection.
+       Keep in step with SHELL_ASSETS in sw.js. -->
+  <link rel="modulepreload" href="/i18n.js">
+  <link rel="modulepreload" href="/app/auth.mjs">
+  <link rel="modulepreload" href="/app/book.mjs">
+  <link rel="modulepreload" href="/app/chapter.mjs">
+  <link rel="modulepreload" href="/app/cover.mjs">
+  <link rel="modulepreload" href="/app/input.mjs">
+  <link rel="modulepreload" href="/app/leave.mjs">
+  <link rel="modulepreload" href="/app/marks.mjs">
+  <link rel="modulepreload" href="/app/narration.mjs">
+  <link rel="modulepreload" href="/app/net.mjs">
+  <link rel="modulepreload" href="/app/offline.mjs">
+  <link rel="modulepreload" href="/app/panels.mjs">
+  <link rel="modulepreload" href="/app/position.mjs">
+  <link rel="modulepreload" href="/app/reader.mjs">
+  <link rel="modulepreload" href="/app/settings.mjs">
+  <link rel="modulepreload" href="/app/shelf.mjs">
+  <link rel="modulepreload" href="/app/text.mjs">
+  <link rel="modulepreload" href="/app/ui.mjs">
+  <link rel="modulepreload" href="/app/upload.mjs">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <!-- The screens are static markup: sections raised and lowered by showScreen() in app.js, zh defaults swept by applyI18n()
-       (i18n.js). JS fills only what carries data. The reader is not a
+  <!-- The screens are static markup: sections raised and lowered by
+       showScreen() (app/ui.mjs), zh defaults swept by applyI18n() (i18n.js). JS fills only what carries data. The reader is not a
        screen — it renders into #readerRoot and lowers all of them. -->
   <div id="app">
 
     <!-- the locked door (renderKeyGate) -->
     <section id="gateScreen" class="library" hidden>
-      <header class="masthead"><h1 class="brand">dogear</h1></header>
+      <header class="masthead"><h1><a class="brand" href="/?shelf">dogear</a></h1></header>
       <p id="gateLead" data-i18n="auth.need">这是私人书房，输入访问密码才能开书。</p>
       <form id="keyForm">
         <input id="keyInput" type="password" autocomplete="off">
@@ -41,10 +64,7 @@
 
     <!-- 书架 (renderLibrary / paintShelf) -->
     <section id="shelfScreen" class="library" hidden>
-      <header class="masthead">
-        <h1 class="brand">dogear</h1>
-        <button id="uploadBtn" class="quiet" data-i18n="up.open">管理书籍</button>
-      </header>
+      <header class="masthead"><h1><a class="brand" href="/?shelf">dogear</a></h1></header>
       <p id="staleNote" class="muted small" hidden>
         <span data-i18n="lib.offlineList">离线 — 显示上次看到的书目。 </span>
         <button id="staleRetry" class="linklike" data-i18n="lib.retry">重试</button>
@@ -57,7 +77,7 @@
           <div class="hero-info">
             <span class="hero-tag book-meta" data-i18n="lib.continue">续读</span>
             <span class="book-title" id="heroTitle"></span>
-            <span id="heroMeta" class="book-meta"></span>
+            <span id="heroMeta"></span>
             <span class="bar" aria-hidden="true"><span id="heroFill"></span></span>
           </div>
         </a>
@@ -66,23 +86,25 @@
       <div id="shelfCollection">
         <h2 class="label" data-i18n="ui.library">书架</h2>
         <div id="bookList" class="cover-grid"></div>
-        <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点右上角的“管理书籍”添加。</p>
+        <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点下面的“管理书籍”添加。</p>
       </div>
       <footer class="shelf-footer">
         <div class="shelf-actions">
+          <button id="uploadBtn" class="quiet" data-i18n="up.open">管理书籍</button>
           <button id="refreshBtn" class="quiet" data-i18n="lib.refresh" data-i18n-title="lib.refreshTitle">刷新</button>
-          <button id="langBtn" class="quiet" data-i18n="lib.langSwitch" data-i18n-title="lib.langTitle">English</button>
-          <button id="installBtn" class="quiet" data-i18n="lib.installHint">加入主屏幕</button>
           <button id="changeKeyBtn" class="quiet" data-i18n="lib.change">更换密码</button>
+          <button id="installBtn" class="quiet" data-i18n="lib.installHint">加入主屏幕</button>
         </div>
-        <p><span data-i18n="lib.readingAs">当前身份 </span><span id="uidCode">—</span></p>
-        <p data-i18n="lib.bookmarkHint">进度、书签和设置保存在 WebDAV 上，所有设备自动同步。</p>
+        <div class="shelf-note">
+          <p data-i18n="lib.bookmarkHint">进度、书签和设置保存在 WebDAV 上，所有设备自动同步。</p>
+          <button id="langBtn" class="linklike" data-i18n="lib.langSwitch" data-i18n-title="lib.langTitle">English</button>
+        </div>
       </footer>
     </section>
 
     <!-- the install guide (renderInstallGuide) -->
     <section id="guideScreen" class="library" hidden>
-      <header class="masthead"><h1 class="brand">dogear</h1></header>
+      <header class="masthead"><h1><a class="brand" href="/?shelf">dogear</a></h1></header>
       <h2 data-i18n="guide.h">加入主屏幕</h2>
       <p class="muted" data-i18n="guide.why">安装成 App 之后全屏打开，离线阅读也更可靠。</p>
       <ol id="guideIos" class="guide-steps">
@@ -100,10 +122,7 @@
 
     <!-- upload a book (openUpload): parsed in the browser, uploaded chapter by chapter -->
     <section id="uploadScreen" class="library" hidden>
-      <header class="masthead">
-        <h1 class="brand">dogear</h1>
-        <button id="upBack" class="quiet" data-i18n="up.back">回到书架</button>
-      </header>
+      <header class="masthead"><h1><a class="brand" href="/?shelf">dogear</a></h1></header>
       <h2 data-i18n="up.add">添加书籍</h2>
       <p class="muted" data-i18n="up.pick">选择 TXT 或 EPUB 文件。解析在这台设备上完成，再逐章上传到 WebDAV。</p>
       <input id="upFile" type="file" accept=".txt,.epub,text/plain,application/epub+zip">
@@ -130,18 +149,15 @@
       </div>
     </section>
 
-    <!-- loading / not-found / bad-url (renderMessage) -->
+    <!-- not-found / offline / bad-url (renderMessage) -->
     <section id="msgScreen" class="library" hidden>
-      <header class="masthead"><h1 class="brand">dogear</h1></header>
+      <header class="masthead"><h1><a class="brand" href="/?shelf">dogear</a></h1></header>
       <h2 id="msgTitle"></h2>
       <p id="msgBody" class="muted"></p>
     </section>
 
     <div id="readerRoot"></div>
+    <div id="spinner" role="status" title="加载中…" data-i18n-title="ui.loading"></div>
   </div>
-  <!-- classic script, before app.js: it defines the t() every string above
-       goes through, and app.js is not a module -->
-  <script src="/i18n.js"></script>
-  <script src="/app.js"></script>
 </body>
 </html>

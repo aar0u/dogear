@@ -1,11 +1,12 @@
 // dogear service worker: offline support.
 //
-// - app shell (/, app.css, app.js, player.mjs, tts-core.mjs) — network-first
+// - app shell (/, app.css, app.js and its modules) — network-first
 //   with a short timeout, cache fallback: the page opens with no (or a
 //   stalling) connection but updates normally when online
-// - /books/**/*.txt — cache-first: chapter files are immutable, and the PAGE
-//   decides which ones are cached (the ±window in app.js updateOfflineWindow)
+// - /books/**/*.txt and their pictures — cache-first: these files are immutable,
+//   and the PAGE decides which ones are cached (the ±window in app/offline.mjs)
 // - /books/**/manifest.json — network-first, cache fallback
+// - /books/**/cover.jpg — the cached copy at once, refreshed behind it
 // - /api/* — untouched (position sync has its own offline handling)
 //
 // The timeout matters on iOS: a dying cellular connection doesn't reject
@@ -22,7 +23,8 @@
 // NOTE: fonts and icons are served cache-first out of this cache and their
 // URLs are unversioned — bump the shell version whenever any of them changes,
 // or installed devices keep the old asset forever.
-const SHELL = "dogear-shell-v83";
+const SHELL = "dogear-shell-v85";
+const COVERS = "dogear-covers"; // apart from SHELL, so a new shell version keeps them
 // The offline TTS engine's big binaries live in their own dogear-wasmtts cache
 // (the synth worker's), but every same-origin file the engine loads by URL
 // rides the shell: the worker script itself, the scripts it importScripts
@@ -37,8 +39,8 @@ const SHELL = "dogear-shell-v83";
 // This list is a hand copy of what wasm-tts.mjs and the vendored engine
 // need, because a classic service worker cannot import the modules that
 // know — so check it against public/vendor/wasmtts/ when the pin moves.
-const SHELL_ASSETS = ["/", "/app.css", "/i18n.js", "/app.js", "/player.mjs", "/tts-core.mjs", "/wasm-tts.mjs", "/vendor/wasmtts/continuous-stream-player.mjs", "/vendor/wasmtts/kaldifst-normalizer.js", "/vendor/wasmtts/lamejs-1.2.1.min.js", "/vendor/wasmtts/matcha-assets.json", "/vendor/wasmtts/matcha-engine.js", "/vendor/wasmtts/matcha-frontend.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.wasm", "/vendor/wasmtts/matcha-lexicon.meta.json", "/vendor/wasmtts/matcha-producer.mjs", "/vendor/wasmtts/matcha-profile.runtime.json", "/vendor/wasmtts/matcha-synthesis.js", "/vendor/wasmtts/matcha-taiwan-profile.js", "/vendor/wasmtts/matcha-worker.js", "/vendor/wasmtts/ort-1.27.0-wasm-simd-threaded.mjs", "/vendor/wasmtts/ort-1.27.0-wasm.min.js", "/vendor/wasmtts/pack-manifest.mjs", "/manifest.webmanifest"];
-const NET_MS = 1000; // mirrors NET_MS in app.js — the same line, drawn twice
+const SHELL_ASSETS = ["/", "/app.css", "/i18n.js", "/app.js", "/app/auth.mjs", "/app/book.mjs", "/app/chapter.mjs", "/app/cover.mjs", "/app/input.mjs", "/app/leave.mjs", "/app/marks.mjs", "/app/narration.mjs", "/app/net.mjs", "/app/offline.mjs", "/app/panels.mjs", "/app/position.mjs", "/app/reader.mjs", "/app/settings.mjs", "/app/shelf.mjs", "/app/text.mjs", "/app/ui.mjs", "/app/upload.mjs", "/player.mjs", "/tts-core.mjs", "/wasm-tts.mjs", "/vendor/wasmtts/continuous-stream-player.mjs", "/vendor/wasmtts/kaldifst-normalizer.js", "/vendor/wasmtts/lamejs-1.2.1.min.js", "/vendor/wasmtts/matcha-assets.json", "/vendor/wasmtts/matcha-engine.js", "/vendor/wasmtts/matcha-frontend.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.js", "/vendor/wasmtts/matcha-kaldifst-normalizer.wasm", "/vendor/wasmtts/matcha-lexicon.meta.json", "/vendor/wasmtts/matcha-producer.mjs", "/vendor/wasmtts/matcha-profile.runtime.json", "/vendor/wasmtts/matcha-synthesis.js", "/vendor/wasmtts/matcha-taiwan-profile.js", "/vendor/wasmtts/matcha-worker.js", "/vendor/wasmtts/ort-1.27.0-wasm-simd-threaded.mjs", "/vendor/wasmtts/ort-1.27.0-wasm.min.js", "/vendor/wasmtts/pack-manifest.mjs", "/manifest.webmanifest"];
+const NET_MS = 1000; // mirrors NET_MS in app/net.mjs — the same line, drawn twice
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_ASSETS)));
@@ -71,7 +73,9 @@ self.addEventListener("fetch", (e) => {
         ? fetch(e.request)
         : url.pathname.endsWith("manifest.json")
           ? manifestFetch(e)
-          : cacheFirst(e.request),
+          : url.pathname.endsWith("/cover.jpg")
+            ? coverFetch(e)
+            : cacheFirst(e.request),
     );
     return;
   }
@@ -104,6 +108,22 @@ async function cacheFirst(req) {
   return (await caches.match(req)) ?? fetch(req);
 }
 
+// A cover set on this device comes with a new ?v= (uploadCover), which misses
+// here and replaces the old entry; one set elsewhere shows on the next visit.
+async function coverFetch(e) {
+  const cache = await caches.open(COVERS);
+  const net = fetch(e.request).then(async (res) => {
+    if (res.ok) {
+      const copy = res.clone();
+      await cache.delete(e.request, { ignoreSearch: true });
+      await cache.put(e.request, copy);
+    }
+    return res;
+  });
+  e.waitUntil(net.catch(() => {}));
+  return (await cache.match(e.request)) ?? net;
+}
+
 // fonts and PWA icons are immutable: serve from cache, fill on first fetch
 // (kept out of SHELL_ASSETS so a slow font can't fail SW install)
 async function assetFetch(req) {
@@ -116,17 +136,29 @@ async function assetFetch(req) {
 
 // reader routes are all the same SPA shell — offline, any of them serves "/",
 // and "/" itself now resumes the open book, so it is the navigation an
-// installed phone makes on every reopen. Only "/" refreshes the cached copy.
+// installed phone makes on every reopen. Each of them refreshes the cached
+// copy, as shellFetch does for the scripts: the two must stay the same build.
 async function navFetch(e) {
-  const { res, net } = await timedNetwork(e, new URL(e.request.url).pathname === "/"
-    ? (copy) => caches.open(SHELL).then((c) => c.put("/", copy))
-    : null);
-  return res ?? (await caches.match("/")) ?? net;
+  const { res, net } = await timedNetwork(e, async (copy) => {
+    if (copy.headers.get("content-type")?.startsWith("text/html"))
+      await (await caches.open(SHELL)).put("/", copy);
+  });
+  if (res) return res;
+  const hit = await caches.match("/");
+  if (hit) cachedPages.add(e.resultingClientId);
+  return hit ?? net;
 }
 
+// Pages that got the cached HTML. They get the cached scripts too: a new script
+// on an old page looks for elements that are not there.
+const cachedPages = new Set();
+
 async function shellFetch(e) {
-  const { res, net } = await timedNetwork(e, (copy) =>
+  const cached = cachedPages.has(e.clientId) ? await caches.match(e.request) : null;
+  const network = timedNetwork(e, (copy) =>
     caches.open(SHELL).then((c) => c.put(e.request, copy)));
+  if (cached) return cached;
+  const { res, net } = await network;
   return res ?? (await caches.match(e.request)) ?? net;
 }
 

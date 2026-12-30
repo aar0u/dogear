@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { decodeEntities, parseEpub } from "../public/epub-core.mjs";
 import { parseBook } from "../public/import-core.mjs";
+import { buildManifest, piecesToEntries } from "../public/split-core.mjs";
 
 const page = (body) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>\n${body}\n</body></html>`;
 const epub = zipSync({
@@ -16,6 +17,7 @@ const epub = zipSync({
       <item id="c1" href="text/c1.html" media-type="application/xhtml+xml"/>
       <item id="c2" href="text/c2.html" media-type="application/xhtml+xml"/>
       <item id="c3" href="text/c3.html" media-type="application/xhtml+xml"/>
+      <item id="css" href="a.css" media-type="text/css"/>
       <item id="img" href="cover.jpg" media-type="image/jpeg"/>
     </manifest>
     <spine toc="ncx"><itemref idref="cover" linear="no"/><itemref idref="toc"/><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>`),
@@ -23,10 +25,11 @@ const epub = zipSync({
     <navPoint><navLabel><text>第一章 开始</text></navLabel><content src="text/c1.html"/></navPoint>
     <navPoint><navLabel><text>第二章 继续</text></navLabel><content src="text/c2.html#a"/></navPoint>
   </navMap></ncx>`),
+  "OEBPS/a.css": strToU8(`/* x */ .thin { font-weight: normal } span.hei, .hei2 { color: red; font-weight: bold }`),
   "OEBPS/cover.jpg": strToU8("image bytes"),
   "OEBPS/cover.html": strToU8(page(`<img src="cover.jpg"/>`)),
   "OEBPS/book-toc.html": strToU8(page(`<h2>目录</h2>` + Array.from({ length: 12 }, (_, i) => `<p><a href="text/c1.html">章${i}</a></p>`).join(""))),
-  "OEBPS/text/c1.html": strToU8(page(`<h2 id="title">第一章开始</h2>\n<p class="a">　　他说：&ldquo;你好&rdquo;。&amp;</p>\n<p>第二段<br/>换行</p>`)),
+  "OEBPS/text/c1.html": strToU8(page(`<h2 id="title">第一章　开始</h2>\n<p class="a">　　他说：&ldquo;你好&rdquo;。&amp;</p>\n<p>第二段<br/>换行</p>`)),
   "OEBPS/text/c2.html": strToU8(page(`<p>没有标题的章节正文。</p>`)),
   "OEBPS/text/c3.html": strToU8(page(`<h2>只有标题</h2>`)),
 });
@@ -44,6 +47,71 @@ assert.equal(c1.body.split("\n")[0], c1.title, "first line of body is the title"
 assert.deepEqual(c1.body.split("\n").slice(1), ["　　他说：“你好”。&", "第二段", "换行"]);
 assert.equal(c2.title, "第二章　继续", "fragment in the NCX src still maps to the file");
 assert.equal(c2.body, "第二章　继续\n没有标题的章节正文。");
+
+// every heading that opens a page is its title, none of them a paragraph
+{
+  const files = unzipSync(epub);
+  const first = (html) => {
+    files["OEBPS/text/c1.html"] = strToU8(page(html + "<p>正文</p><h3>小节</h3>"));
+    return parseEpub(files).chapters[0];
+  };
+  assert.deepEqual(first(`<div><img src="top.png"/></div><h2><span>第一章</span><br/>　开 始</h2>`),
+    { title: "第一章　开始", body: "第一章　开始\n正文\n小节" });
+  assert.equal(first("<p><b>第一章 开始</b></p>").body, "第一章　开始\n正文\n小节", "a title that is not a heading");
+  assert.deepEqual(first("<h1>第一卷 天都</h1><h1>第一章 开始</h1>"),
+    { title: "第一卷　天都 第一章 开始", body: "第一卷　天都 第一章 开始\n正文\n小节" });
+
+  // a volume title on a page of its own opens the next chapter the same way
+  files["OEBPS/text/c1.html"] = strToU8(page("<h1>第一章 开始</h1>"));
+  assert.deepEqual(parseEpub(files).chapters,
+    [{ title: "第一章　开始 第二章 继续", body: "第一章　开始 第二章 继续\n没有标题的章节正文。" }]);
+}
+
+// bold runs leave the text and come back as offsets into the stored body
+{
+  const files = unzipSync(epub);
+  files["OEBPS/text/c2.html"] = strToU8(page(
+    `<p>　　甲<span class="x hei">乙&amp;<b>丙</b><br/>丁</span>戊<span class="thin">己</span></p>` +
+    `<div class="hei2"><p>庚</p><p> </p><p>辛</p></div><p>壬<strong> </strong><sup>[1]</sup></p>`));
+  const [plain, entry] = piecesToEntries(parseEpub(files).chapters);
+  assert.equal(entry.body, "第二章　继续\n　　甲乙&丙\n丁戊己\n庚\n辛\n壬 [1]\n");
+  assert.equal(entry.format.bold.map(([a, b]) => entry.body.slice(a, b)).join("|"), "乙&|丙|丁|庚|辛");
+  assert.equal(entry.chars, entry.body.length);
+  const saved = JSON.parse(JSON.stringify(buildManifest({ id: "b1", slug: "s", title: "t", entries: [plain, entry] })));
+  assert.deepEqual(saved.chapters[1].bold, entry.format.bold);
+  assert.ok(!("bold" in saved.chapters[0]), "a chapter without bold says nothing about it");
+}
+
+// alignment, scene breaks and pictures leave the text the same way
+{
+  const files = unzipSync(epub);
+  const png = new Uint8Array(33);
+  png.set([0x89, 0x50, 0x4e, 0x47, ...Array(12).fill(0), 0, 0, 1, 44, 0, 0, 0, 200]);
+  for (const name of ["map", "top", "part", "icon"]) files[`OEBPS/images/${name}.png`] = png;
+  files["OEBPS/a.css"] = strToU8(".mid { text-align: center } p.end { text-align: right } h2.end { text-align: center }");
+  const img = (name) => `<img src="../images/${name}.png" alt=""/>`;
+  files["OEBPS/text/c1.html"] = strToU8(page(`<div>${img("part")}</div>`));
+  files["OEBPS/text/c2.html"] = strToU8(page(
+    `${img("top")}<h2>二</h2><p>&nbsp;</p><p>甲</p><p><br class="x"/></p><p> </p><div class="mid"><p>　乙</p><p style="text-align:left">丙</p></div>` +
+    `<div>${img("map")}<p class="end">丁<br class="x"/>戊${img("icon")}</p></div><p>己</p><p>庚</p><p>辛</p><p></p>`));
+  files["OEBPS/text/c3.html"] = strToU8(page(`${img("top")}<h2>三</h2><p>正文</p>`));
+  const read = () => {
+    const { chapters, images } = parseEpub(files);
+    return { images, entry: piecesToEntries(chapters)[0] };
+  };
+  const { images, entry: { body, format } } = read();
+  assert.equal(body, "第二章　继续\n甲\n乙\n丙\n丁\n戊\n己\n庚\n辛\n");
+  const at = (c) => body.indexOf(c);
+  assert.deepEqual(format, {
+    align: [[at("乙"), "center"], [at("丁"), "right"], [at("戊"), "right"]],
+    gaps: [at("乙")],
+    images: [[at("甲"), "image-0001.jpg", 300, 200], [at("丁"), "image-0002.jpg", 300, 200]],
+  });
+  assert.equal(images.length, 2, "a picture shown twice or inside a sentence is left out");
+
+  files["OEBPS/text/c2.html"] = strToU8(page(`<p>甲</p>${"<p>&nbsp;</p><p>乙</p>".repeat(40)}`));
+  assert.ok(!read().entry.format.gaps, "empty paragraphs between all the others are spacing");
+}
 
 assert.equal(decodeEntities("&#x4e2d;&#25991;&nbsp;&unknown;"), "中文 &unknown;");
 

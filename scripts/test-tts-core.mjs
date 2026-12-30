@@ -1,6 +1,8 @@
 // Paragraph skipping for the ⏮/⏭ buttons.
 import assert from "node:assert/strict";
-import { alignMarks, markOffsetAt, markTimeFor, paragraphStarts, RESTART_CHARS, skipTarget } from "../public/tts-core.mjs";
+import {
+  alignMarks, markOffsetAt, markTimeFor, paragraphStarts, RESTART_CHARS, sentenceEndFor, sentenceStartFor, skipTarget, ttsPrompt,
+} from "../public/tts-core.mjs";
 
 // the heading, then three paragraphs, one with a full-width indent and a blank line between two
 const text = "第一章\n　　甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黄。\n\n乙段很短。\n　　丙段在这里。\n";
@@ -46,6 +48,16 @@ assert.equal(skipTarget(text, h + RESTART_CHARS + 1, -1), h, "a long heading res
   // text that does not occur in the chunk: no map
   assert.equal(alignMarks("甲乙丙。", [{ t0: 0, text: "xyz" }]), null);
   assert.equal(alignMarks("甲乙丙。", []), null);
+}
+
+// note markers: never spoken, never a sentence of their own, and the marks step over them
+{
+  const raw = "甲乙。[1]丙丁“戊。”[12]\n[1]己庚。\n";
+  assert.equal(ttsPrompt(raw), "甲乙。丙丁“戊。” 己庚。");
+  assert.equal(raw.slice(0, sentenceEndFor(raw, 0)), "甲乙。[1]");
+  assert.equal(sentenceStartFor(raw, raw.indexOf("己")), raw.lastIndexOf("[1]"), "a note's own marker opens its line");
+  const got = alignMarks(raw, [{ t0: 0, text: "甲乙。" }, { t0: 1, text: "丙丁戊。" }, { t0: 2, text: "己庚。" }]);
+  assert.deepEqual(got.map(([, o]) => raw[o]), ["甲", "丙", "己"]);
 }
 
 console.log("test-tts-core ok");

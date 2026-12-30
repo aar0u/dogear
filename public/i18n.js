@@ -1,9 +1,6 @@
-"use strict";
-
 // UI strings for dogear, in Simplified Chinese (default) and English.
 //
-// Loaded as a classic script before app.js; player.mjs reads the same
-// globals. Values are plain strings, or functions when a number or a name
+// Values are plain strings, or functions when a number or a name
 // lands in the middle of the sentence — the two languages put them in
 // different places, so the whole sentence is the unit of translation.
 // The language is remembered per device (dogear_lang) and does not sync.
@@ -16,14 +13,13 @@ const FALLBACK_UI_LANG = "en";
 
 const UI_STRINGS = {
   zh: {
-    "lib.loading": "加载书目…",
     "lib.loadFail": (msg) => `无法加载书目（${msg}）。 `,
     "lib.retry": "重试",
     "lib.offlineList": "离线 — 显示上次看到的书目。 ",
     "lib.meta": (chapters, chars) =>
       `${chapters} 章 · ` + (chars >= 10000 ? `${Math.round(chars / 10000)} 万字` : `${chars} 字`),
     "lib.chapterN": (n) => `第 ${n} 章`,
-    "lib.empty": "书架还是空的 — 点右上角的“管理书籍”添加。",
+    "lib.empty": "书架还是空的 — 点下面的“管理书籍”添加。",
     "up.open": "管理书籍",
     "up.add": "添加书籍",
     "up.choose": "选择文件",
@@ -37,10 +33,16 @@ const UI_STRINGS = {
     "up.replaceOption": (title, n) => `${title}（${n} 章）`,
     "up.replaceNote": "新版本传完之后才会删除被替换的书；阅读进度和书签不会带到新版本。",
     "up.manage": "书架上的书",
-    "up.cover": "封面",
-    "up.coverBusy": "上传封面…",
-    "up.coverDone": (title) => `✓ 封面已更新：${title}。其他设备最迟一天内更新。`,
-    "up.coverFail": (msg) => `封面没有传上去：${msg}。可以在下面的列表里点「封面」再试。`,
+    "up.edit": "编辑",
+    "up.editTitle": "编辑书籍信息",
+    "up.editFail": (why) => `没有保存成功（${why}），请再试一次。`,
+    "up.cover": "更换封面",
+    "up.pictures": (done, total) => `已上传 ${done} / ${total} 张插图`,
+    "up.picturesFail": (n) => `有 ${n} 张插图没有传上去，不影响阅读正文。`,
+    "up.coverFail": (msg) => `封面没有传上去：${msg}。可以在下面的列表里点「编辑」再试。`,
+    "up.source": (type) => `下载原文件（${type}）`,
+    "up.savingSource": "正在保存原文件…",
+    "up.sourceFail": (msg) => `原文件没有保存下来（${msg}），不影响阅读，请自己留一份。`,
     "up.noCover": "这个文件里没有封面",
     "up.badCover": "无法读取这张图片",
     "up.delete": "删除",
@@ -59,12 +61,10 @@ const UI_STRINGS = {
     "up.fail": (msg) => `上传失败：${msg}。重新上传时会先清除已传的部分。`,
     "up.parseFail": (msg) => `无法读取这个文件：${msg}`,
     "up.noChapters": "没有读到可用的章节。",
-    "up.back": "回到书架",
     "lib.offlineSave": "存到这台设备，没有网络也读得到",
     "lib.offlineSaved": (n) => `已存 ${n} 章 · 点按删除`,
     "lib.offlineFail": "下载失败 — 存离线内容需要网络连接。",
     "lib.continue": "续读",
-    "lib.readingAs": "当前身份 ",
     "lib.change": "更换密码",
     "lib.bookmarkHint": "进度、书签和设置保存在 WebDAV 上，所有设备自动同步。",
     "auth.need": "这是私人书房，输入访问密码才能开书。",
@@ -72,7 +72,7 @@ const UI_STRINGS = {
     "auth.placeholder": "访问密码",
     "auth.submit": "开门",
     "auth.hint": "访问密码就是部署时设置的 READER_KEY，每台设备输入一次。",
-    "auth.changePrompt": "输入新的访问密码",
+    "auth.changeHint": "只更换这台设备上保存的密码。密码本身要在部署设置里改（READER_KEY）。",
     "lib.installHint": "加入主屏幕",
     "guide.h": "加入主屏幕",
     "guide.why": "安装成 App 之后全屏打开，离线阅读也更可靠。",
@@ -84,14 +84,14 @@ const UI_STRINGS = {
     "guide.continue": "先继续阅读",
     "lib.refresh": "刷新",
     "lib.refreshTitle": "从服务器重新下载程序（保留离线章节）",
-    "lib.refreshOffline": "目前看起来是离线 — 仍要刷新吗？",
+    "lib.refreshOffline": "现在没有网络，连上之后再刷新。",
     "lib.langSwitch": "English",
     "lib.langTitle": "切换界面语言",
     "err.badUrl": "网址不正确",
     "err.expected": "网址格式应为 /",
     "err.toLibrary": "回到书架",
     "err.backToLibrary": "← 回到书架",
-    "reader.loading": "加载中…",
+    "ui.loading": "加载中…",
     "err.offlineTitle": "离线",
     "err.offlineBody": (slug) => `这台设备没有《${slug}》的离线内容。连着网络打开一次，或在书架上按 `,
     "err.offlineBodyTail": " 先存起来，之后没有网络也读得到。 ",
@@ -132,7 +132,7 @@ const UI_STRINGS = {
     "kbd.fullscreen": "全屏",
     "kbd.bars": "显示／隐藏工具栏",
     "kbd.help": "这份快捷键说明",
-    "kbd.leave": "关闭阅读，回到书架",
+    "kbd.leave": "回到书架",
     "kbd.close": "关闭面板",
     "theme.auto": "跟随系统",
     "theme.light": "浅色",
@@ -145,6 +145,9 @@ const UI_STRINGS = {
     "ui.prev": "‹ 上一章",
     "ui.leaving": "正在返回书架…",
     "ui.close": "关闭",
+    "ui.cancel": "取消",
+    "ui.save": "保存",
+    "ui.saving": "保存中…",
     "zones.next": "下一页",
     "zones.prev": "上一页",
     "zones.menu": "菜单",
@@ -191,7 +194,7 @@ const UI_STRINGS = {
     "player.rate": (r) => `朗读速度：${r} 倍（点按切换）`,
     "player.sleep": "定时暂停：未设置（点按切换）",
     "player.sleepOn": (m) => `${m} 分钟后暂停朗读（点按切换）`,
-    "player.packInsecure": "当前地址不是安全连接，浏览器不允许保存语音包。请用 https 或 localhost 打开。",
+    "player.packInsecure": "正在用在线语音，朗读不受影响。离线语音包要用 https 或 localhost 地址打开才能下载。",
     "player.engGet": "下载离线",
     "player.engGetTitle": "下载离线语音包后，朗读不需要网络",
     "player.engOnline": "在线",
@@ -199,13 +202,12 @@ const UI_STRINGS = {
     "player.fellBack": (to) => `改用${to}语音`,
   },
   en: {
-    "lib.loading": "Loading books…",
     "lib.loadFail": (msg) => `Could not load the book list (${msg}). `,
     "lib.retry": "Retry",
     "lib.offlineList": "Offline — showing the last book list. ",
     "lib.meta": (chapters, chars) => `${chapters} chapters · ${Math.round(chars / 1000)}k chars`,
     "lib.chapterN": (n) => `Chapter ${n}`,
-    "lib.empty": "No books yet — add one from “Manage books” at the top right.",
+    "lib.empty": "No books yet — add one from “Manage books” below.",
     "up.open": "Manage books",
     "up.add": "Add a book",
     "up.choose": "Choose file",
@@ -219,12 +221,18 @@ const UI_STRINGS = {
     "up.replaceOption": (title, n) => `${title} (${n} chapters)`,
     "up.replaceNote": "The replaced book is deleted only after the new one is complete; reading progress and bookmarks do not carry over.",
     "up.manage": "Books on the shelf",
-    "up.cover": "Cover",
-    "up.coverBusy": "Uploading cover…",
-    "up.coverDone": (title) => `✓ Cover updated: ${title}. Other devices follow within a day.`,
-    "up.coverFail": (msg) => `The cover was not uploaded: ${msg}. Press Cover in the list below to try again.`,
-    "up.noCover": "this file has no cover",
-    "up.badCover": "the image cannot be read",
+    "up.edit": "Edit",
+    "up.editTitle": "Edit book details",
+    "up.editFail": (why) => `Not saved (${why}). Please try again.`,
+    "up.cover": "Change cover",
+    "up.pictures": (done, total) => `${done} / ${total} pictures uploaded`,
+    "up.picturesFail": (n) => `Pictures not uploaded: ${n}. The text is complete.`,
+    "up.coverFail": (msg) => `The cover was not uploaded: ${msg}. Press Edit in the list below to try again.`,
+    "up.source": (type) => `Download original file (${type})`,
+    "up.savingSource": "Saving the original file…",
+    "up.sourceFail": (msg) => `The original file was not saved (${msg}). The book reads fine, but keep your own copy.`,
+    "up.noCover": "This file has no cover",
+    "up.badCover": "The image cannot be read",
     "up.delete": "Delete",
     "up.confirmDelete": "Press again to delete",
     "up.deleting": "Deleting…",
@@ -241,12 +249,10 @@ const UI_STRINGS = {
     "up.fail": (msg) => `Upload failed: ${msg}. Uploading again clears what was already sent.`,
     "up.parseFail": (msg) => `Could not read this file: ${msg}`,
     "up.noChapters": "No readable chapters were found.",
-    "up.back": "Back to the shelf",
     "lib.offlineSave": "Save on this device — reads without a connection",
     "lib.offlineSaved": (n) => `${n} chapters saved — tap to remove`,
     "lib.offlineFail": "Download failed — saving for offline needs a connection.",
     "lib.continue": "Continue",
-    "lib.readingAs": "Signed in as ",
     "lib.change": "Change password",
     "lib.bookmarkHint": "Positions, bookmarks and settings live on WebDAV and sync across all devices.",
     "auth.need": "This is a private library. Enter the access password to open books.",
@@ -254,7 +260,7 @@ const UI_STRINGS = {
     "auth.placeholder": "Access password",
     "auth.submit": "Unlock",
     "auth.hint": "The password is the READER_KEY set at deploy time. Enter it once per device.",
-    "auth.changePrompt": "Enter the new access password",
+    "auth.changeHint": "This changes only the password saved on this device. The password itself is set at deploy time (READER_KEY).",
     "lib.installHint": "Add to Home Screen",
     "guide.h": "Add to Home Screen",
     "guide.why": "Installed as an app, dogear opens full-screen and keeps offline reading reliable.",
@@ -266,14 +272,14 @@ const UI_STRINGS = {
     "guide.continue": "Keep reading for now",
     "lib.refresh": "Refresh",
     "lib.refreshTitle": "Re-download the app from the server (keeps offline chapters)",
-    "lib.refreshOffline": "You look offline — refresh anyway?",
+    "lib.refreshOffline": "You are offline. Refresh once you are connected.",
     "lib.langSwitch": "中文",
     "lib.langTitle": "Switch interface language",
     "err.badUrl": "Invalid URL",
     "err.expected": "Expected /",
     "err.toLibrary": "go to the library",
     "err.backToLibrary": "← back to the library",
-    "reader.loading": "Loading…",
+    "ui.loading": "Loading…",
     "err.offlineTitle": "Offline",
     "err.offlineBody": (slug) => `“${slug}” isn't cached on this device. Open it online once, or tap `,
     "err.offlineBodyTail": " on the shelf to save it first, and it will read without a connection. ",
@@ -314,7 +320,7 @@ const UI_STRINGS = {
     "kbd.fullscreen": "Full screen",
     "kbd.bars": "Show / hide the bars",
     "kbd.help": "This list",
-    "kbd.leave": "Close the book, back to the shelf",
+    "kbd.leave": "Back to the shelf",
     "kbd.close": "Close panels",
     "theme.auto": "Follow system",
     "theme.light": "Light",
@@ -327,6 +333,9 @@ const UI_STRINGS = {
     "ui.prev": "‹ Prev",
     "ui.leaving": "Returning to the shelf…",
     "ui.close": "Close",
+    "ui.cancel": "Cancel",
+    "ui.save": "Save",
+    "ui.saving": "Saving…",
     "zones.next": "Next page",
     "zones.prev": "Previous page",
     "zones.menu": "Menu",
@@ -373,7 +382,7 @@ const UI_STRINGS = {
     "player.rate": (r) => `Speaking speed: ${r}× (tap to change)`,
     "player.sleep": "Sleep timer: off (tap to change)",
     "player.sleepOn": (m) => `Pausing in ${m} min (tap to change)`,
-    "player.packInsecure": "This address is not a secure connection, so the browser will not store the voice pack. Open the site over https or localhost.",
+    "player.packInsecure": "The online voice is in use and keeps working. To download the offline voice pack, open the site over https or localhost.",
     "player.engGet": "get offline",
     "player.engGetTitle": "Download the offline voice pack to listen without the network",
     "player.engOnline": "online",
@@ -387,7 +396,7 @@ function uiLang() {
   return v && UI_STRINGS[v] ? v : DEFAULT_UI_LANG;
 }
 
-function otherUiLang() {
+export function otherUiLang() {
   return uiLang() === "zh" ? "en" : "zh";
 }
 
@@ -398,7 +407,7 @@ function applyUiLang() {
   document.documentElement.lang = uiLang() === "zh" ? "zh-Hans" : "en";
 }
 
-function setUiLang(v) {
+export function setUiLang(v) {
   try { localStorage.setItem("dogear_lang", v); } catch { /* private mode: this session only */ }
   applyUiLang();
 }
@@ -406,7 +415,7 @@ function setUiLang(v) {
 // Missing key → the en string → the key itself, so a half-finished
 // translation degrades to something readable instead of blank chrome, and
 // stays visible while it does (see FALLBACK_UI_LANG).
-function t(key, ...args) {
+export function t(key, ...args) {
   const v = UI_STRINGS[uiLang()]?.[key] ?? UI_STRINGS[FALLBACK_UI_LANG][key] ?? key;
   return typeof v === "function" ? v(...args) : v;
 }
@@ -417,7 +426,7 @@ function t(key, ...args) {
 // re-rendering (or, on the shelf, re-fetching). Strings with arguments
 // stay JS-filled; textContent assignment is also why decorated nodes keep
 // their decoration in CSS (see .brand::before), never in child elements.
-function applyI18n() {
+export function applyI18n() {
   for (const node of document.querySelectorAll("[data-i18n]"))
     node.textContent = t(node.dataset.i18n);
   for (const node of document.querySelectorAll("[data-i18n-title]"))

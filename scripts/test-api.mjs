@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { makeDav, parseListing } from "../src/dav.js";
 import { parseSentenceBoundaries, secMsGec } from "../src/edge-tts.js";
-import { decodeText, publishText } from "./publish-book.mjs";
+import { decodeText } from "../public/import-core.mjs";
+import { publishText } from "./publish-book.mjs";
 import { startMockDav } from "./mock-dav.mjs";
 
 const dav = await startMockDav();
@@ -23,7 +24,7 @@ try {
   assert.equal(decodeText(Buffer.from([0xb5, 0xda, 0xd5, 0xc2])), "第章");
 
   const client = makeDav(env);
-  const pub = await publishText(client, text, { title: "测试书", author: "某人" });
+  const pub = await publishText(client, Buffer.from(text), { title: "测试书", author: "某人" });
   assert.equal(pub.chapters, 3);
 
   // auth
@@ -64,6 +65,7 @@ try {
   assert.deepEqual(pos, { chapter: 1, char_off: 5, updated_at: 2000 });
   const shelf2 = await (await call("/api/books")).json();
   assert.equal(shelf2.books[0].progress.chapter, 1);
+  assert.equal(shelf2.books[0].progress.title, manifest.chapters[1].title);
   assert.ok(shelf2.books[0].progress.pct > 0);
   assert.equal((await post("/api/position", { book: id, chapter: -1, offset: 0 })).status, 400);
   assert.equal((await call("/api/position?book=../x")).status, 400);
@@ -109,6 +111,28 @@ try {
   const cover = await call(`/books/${upId}/cover.jpg`);
   assert.equal(cover.headers.get("content-type"), "image/jpeg");
   assert.deepEqual(new Uint8Array(await cover.arrayBuffer()), jpeg);
+  assert.equal((await put(`/api/upload/${upId}/image-0001.jpg`, jpeg)).status, 200, "a picture inside a chapter");
+  assert.equal((await put(`/api/upload/${upId}/other.jpg`, jpeg)).status, 400);
+
+  // the original file comes back byte for byte, and may be larger than a chapter
+  const epub = new Uint8Array(3 * 1024 * 1024).map((_, i) => i * 7);
+  assert.equal((await put(`/api/upload/${upId}/other.epub`, epub)).status, 400);
+  assert.equal((await put(`/api/upload/${upId}/source.epub`, new Uint8Array(40 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await put(`/api/upload/${upId}/source.epub`, epub)).status, 200);
+  const source = await call(`/books/${upId}/source.epub`);
+  assert.equal(source.headers.get("content-type"), "application/epub+zip");
+  assert.ok(Buffer.from(await source.arrayBuffer()).equals(Buffer.from(epub)));
+  assert.equal(await (await call(`/books/${id}/source.txt`)).text(), text, "the command line keeps it too");
+  assert.equal(shelf.books[0].source, "source.txt");
+
+  // its title and author can change; its address and chapters stay
+  const edit = (id, body, key) => call(`/api/books/${id}`, { method: "PATCH", body: JSON.stringify(body) }, key);
+  assert.equal((await edit(upId, { title: "新名", author: "某人" }, "wrong")).status, 401);
+  assert.equal((await edit(upId, { title: " ", author: "" })).status, 400);
+  assert.equal((await edit("bnothere1", { title: "x", author: "" })).status, 404);
+  assert.equal((await edit(upId, { title: " 新名 ", author: "某人" })).status, 200);
+  assert.deepEqual(await (await call(`/books/${upId}/manifest.json`)).json(), { ...upManifest, title: "新名", author: "某人" });
+  assert.equal((await (await call("/api/books")).json()).books.find((b) => b.id === upId).title, "新名", "on the shelf at once");
 
   // deleting a published book takes its files, position and bookmarks with it
   await post("/api/position", { book: upId, chapter: 0, offset: 1, updatedAt: 3000 });

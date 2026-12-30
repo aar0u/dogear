@@ -1,5 +1,5 @@
 // TTS chunking core shared by src/worker.js (synthesis) and the reader's
-// audio player in app.js. Pure functions over strings — both sides must
+// audio player in player.mjs. Pure functions over strings — both sides must
 // produce identical chunk boundaries, or the audio the worker synthesizes
 // and the char offsets the reader tracks drift apart.
 
@@ -22,6 +22,18 @@ export const FIRST_CHUNK_CHARS = 100;
 // the drift would show up as audio boundaries that disagree with chunk offsets.
 export const ENDERS = "。！？；\n";
 export const CLOSERS = "」』”’）)】";
+
+// A note marker, "[12]". Shown as a superscript and never spoken.
+export const NOTE_MARK = "\\[\\d{1,3}\\]";
+
+// Where a sentence whose ender stops at `e` really ends: after its closing
+// quotes and note markers, so a marker never makes a sentence of its own.
+const TAIL = new RegExp(`(?:[${CLOSERS}]|${NOTE_MARK})*`, "y");
+function sentenceClose(text, e) {
+  if (text[e - 1] === "\n") return e; // what follows is the next paragraph's
+  TAIL.lastIndex = e;
+  return e + TAIL.exec(text)[0].length;
+}
 
 // Chapter text → [{ start, chars, text }] where start is the char offset of
 // the chunk in `text` (same offsets as the reader's p[data-off] paragraphs)
@@ -46,8 +58,7 @@ export function chunkChapter(text) {
   let s = bodyStart;
   for (let i = bodyStart; i < text.length; i++) {
     if (ENDERS.includes(text[i])) {
-      let e = i + 1;
-      while (e < text.length && CLOSERS.includes(text[e])) e++;
+      const e = sentenceClose(text, i + 1);
       sentences.push([s, e]);
       s = e;
       i = e - 1;
@@ -115,8 +126,7 @@ export function sentenceStartFor(text, i) {
   let s = 0;
   for (let j = 0; j < text.length; j++) {
     if (!ENDERS.includes(text[j])) continue;
-    let e = j + 1;
-    while (e < text.length && CLOSERS.includes(text[e])) e++;
+    const e = sentenceClose(text, j + 1);
     if (e > i) break;
     s = e;
     j = e - 1;
@@ -130,8 +140,7 @@ export function sentenceStartFor(text, i) {
 export function sentenceEndFor(text, i) {
   for (let j = 0; j < text.length; j++) {
     if (!ENDERS.includes(text[j])) continue;
-    let e = j + 1;
-    while (e < text.length && CLOSERS.includes(text[e])) e++;
+    const e = sentenceClose(text, j + 1);
     if (e > i) return e;
     j = e - 1;
   }
@@ -186,7 +195,7 @@ export function skipTarget(text, off, d) {
 // every engine reads, and reads alike. Only between Han: a zh-en boundary
 // keeps its space, which is a word break, not a pause.
 export function ttsPrompt(chunkText) {
-  return chunkText.replace(/[\s　]+/g, " ").trim()
+  return chunkText.replace(new RegExp(NOTE_MARK, "g"), "").replace(/[\s　]+/g, " ").trim()
     .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "，");
 }
 
@@ -219,7 +228,10 @@ export function markTimeFor(marks, rel) {
 // null when the text cannot be followed — the caller falls back to the
 // proportional estimate rather than trusting a bad map.
 const LOOKAHEAD = 6;
-export function alignMarks(raw, sentences) {
+export function alignMarks(chunk, sentences) {
+  // the note markers were not sent, so they are not in the way here either
+  const ink = [...chunk.matchAll(new RegExp(`${NOTE_MARK}|[^]`, "g"))].filter((m) => m[0].length === 1);
+  const raw = ink.map((m) => m[0]).join("");
   const marks = [];
   let cur = 0;
   for (const s of sentences) {
@@ -232,8 +244,9 @@ export function alignMarks(raw, sentences) {
       cur += at + 1;
       if (first < 0) first = cur - 1;
     }
-    if (first < 0 || (marks.length && first <= marks[marks.length - 1][1])) return null;
-    marks.push([s.t0, first]);
+    const at = ink[first]?.index;
+    if (at === undefined || (marks.length && at <= marks[marks.length - 1][1])) return null;
+    marks.push([s.t0, at]);
   }
   return marks.length ? marks : null;
 }

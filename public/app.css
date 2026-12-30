@@ -85,16 +85,17 @@ button:disabled { opacity: 0.4; cursor: default; }
   text-underline-offset: 0.25em;
 }
 
-/* a standalone action in a header, a row or a footer: no underline, and padded
-   for a thumb without moving its neighbours */
+/* a standalone action in a header, a row or a footer: the tint is what tells it
+   from a grey caption, so it shows at rest, not only on hover */
 .quiet {
-  padding: 0.5rem 0;
-  color: var(--muted);
-  text-decoration: none;
+  padding: 0.35rem 0.8rem;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-radius: 6px;
 }
+.quiet:not(:disabled):active { background: color-mix(in srgb, var(--fg) 20%, transparent); }
 @media (hover: hover) {
   .linklike:hover { text-decoration-color: currentColor; }
-  .quiet:not(:disabled):hover { color: var(--fg); }
+  .quiet:not(:disabled, :active):hover { background: color-mix(in srgb, var(--fg) 14%, transparent); }
 }
 
 /* the one main action on a screen */
@@ -163,6 +164,25 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   background: url("/icons/mark.png") center / contain no-repeat;
 }
 
+/* Fades in late, so an open that is nearly instant shows no flash of it. */
+#spinner {
+  position: fixed;
+  inset: 0;
+  width: 2rem;
+  height: 2rem;
+  margin: auto;
+  border: 2px solid var(--border);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: spin 0.9s linear infinite, appear 0.2s 0.25s backwards;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #spinner { animation: pulse 1.6s ease-in-out infinite, appear 0.2s 0.25s backwards; }
+}
+
 /* ---------- screens (everything but the reader) ---------- */
 
 .library {
@@ -177,12 +197,11 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
 .masthead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   min-height: 2.75rem;
   margin-bottom: 1.75rem;
 }
 .masthead h1 { font-size: 1.35rem; line-height: 1.2; }
+.masthead a { color: inherit; text-decoration: none; }
 
 .library h2 { font-size: 1.25rem; }
 .library h2.label { margin-bottom: 0.9rem; font-size: 0.9375rem; color: var(--muted); }
@@ -209,15 +228,29 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   overflow: hidden;
   container-type: inline-size;
   border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 8px 16px -4px rgba(0, 0, 0, 0.32);
+  transition: transform 0.15s, box-shadow 0.15s;
 }
-/* the hairline keeps a pale cover from dissolving into pale paper */
+/* the crease beside the spine, and a hairline that keeps a cover from
+   dissolving into paper of its own colour */
 .cover::after {
   content: "";
   position: absolute;
   inset: 0;
-  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: linear-gradient(to right,
+    rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.22) 2cqi,
+    rgba(0, 0, 0, 0.14) 4cqi, transparent 7cqi);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
   border-radius: inherit;
 }
+@media (hover: hover) {
+  .book-card:hover .cover {
+    transform: translateY(-3px);
+    box-shadow: 0 2px 3px rgba(0, 0, 0, 0.2), 0 14px 22px -6px rgba(0, 0, 0, 0.4);
+  }
+}
+.book-card:active .cover { transform: scale(0.98); }
+@media (prefers-reduced-motion: reduce) { .cover { transition: none; } }
 .cloth-0 { background: #46525f; }
 .cloth-1 { background: #4e5c50; }
 .cloth-2 { background: #6d5040; }
@@ -265,7 +298,7 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   overflow-wrap: anywhere;
   line-height: 1.4;
 }
-.book-meta { font-size: 0.875rem; color: var(--muted); }
+.book-meta { display: block; font-size: 0.875rem; color: var(--muted); }
 
 /* the open book leads the shelf */
 .hero { position: relative; margin-bottom: 2.5rem; }
@@ -290,7 +323,6 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
 .cover-grid .book-row { position: relative; }
 .cover-grid .book-title { margin-top: 0.6rem; }
 .cover-grid .book-meta {
-  display: block;
   margin-inline-end: 1.4rem;
   white-space: nowrap;
   overflow: hidden;
@@ -312,21 +344,23 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   .shelf-offline:hover { color: var(--fg); }
 }
 .shelf-offline.active { color: var(--accent); }
-.shelf-offline.busy { animation: shelf-pulse 1.1s ease-in-out infinite; }
-@keyframes shelf-pulse { 50% { opacity: 0.25; } }
+.shelf-offline.busy { animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) {
   .shelf-offline.busy { animation: none; opacity: 0.45; }
 }
 
 .shelf-footer {
   margin-top: 3rem;
-  padding-top: 0.75rem;
+  padding-top: 1.25rem;
   border-top: 1px solid var(--border);
   font-size: 0.875rem;
   color: var(--muted);
 }
-.shelf-footer p { margin: 0.25rem 0 0; }
-.shelf-actions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.shelf-footer p { margin: 0; }
+.shelf-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1rem; color: var(--fg); }
+.shelf-note { display: flex; align-items: baseline; justify-content: space-between; gap: 1.5rem; }
+#langBtn { flex: none; padding: 0.35rem 0; color: var(--fg); }
 
 /* ---------- manage books ---------- */
 
@@ -360,13 +394,14 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   padding: 0.75rem 0;
   border-bottom: 1px solid var(--border);
 }
+.upbooks .cover { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .upbooks .slip { display: none; } /* unreadable at this size */
 .upbooks .book-title { -webkit-line-clamp: 2; }
-.up-actions { display: flex; gap: 1.25rem; font-size: 0.875rem; white-space: nowrap; }
-.up-actions .armed, .up-actions .armed:hover { color: var(--accent); }
+.up-actions { display: flex; gap: 0.5rem; font-size: 0.875rem; white-space: nowrap; }
+.up-actions .armed { color: var(--accent); }
 @media (max-width: 30rem) {
   .upbooks .cover { grid-row: span 2; align-self: start; }
-  .up-actions { grid-column: 2; margin-bottom: -0.4rem; }
+  .up-actions { grid-column: 2; margin-top: 0.5rem; }
 }
 
 /* ---------- reader bars ---------- */
@@ -516,6 +551,31 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   overflow-wrap: break-word;
 }
 
+/* a scene break: one more blank line (the margins of two paragraphs overlap) */
+#content p.gap { margin-block-start: calc(2 * var(--pitch, 1em)); }
+
+#content figure {
+  margin: 0;
+  margin-block-end: var(--pitch, 1em);
+}
+#content figure img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: scale-down;
+}
+
+/* a note marker; the negative margin keeps it from stretching the line grid */
+.noteref {
+  position: relative;
+  margin-block: -0.5em;
+  font-size: 0.65em;
+  line-height: 1;
+  vertical-align: super;
+  color: var(--accent);
+}
+.noteref::after { content: ""; position: absolute; inset: -1.2em -0.5em; } /* room for a finger */
+
 /* Same size as the body text, bold + accent colored (user 07-28: "just use
    a bold font title with different color in the same font size to simplify
    the math"). A 1.25em head needs its own line-height and its own margin
@@ -545,10 +605,9 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
 .syncdot.sending {
   border: 2px solid rgba(192, 138, 43, 0.3);
   border-top-color: #c08a2b;
-  animation: syncspin 0.8s linear infinite;
+  animation: spin 0.8s linear infinite;
 }
 .syncdot.err { background: #c0564f; }
-@keyframes syncspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .syncdot.sending { animation: none; border: 0; background: #c08a2b; }
 }
@@ -591,6 +650,32 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   /* a plain show; the timer that drops .on hides it again */
   #syncflash.on { animation: none; opacity: 1; }
 }
+
+/* ---------- form dialog (formDialog) ---------- */
+
+dialog {
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1.25rem 1.5rem 1.5rem;
+  line-height: 1.6;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+dialog h2 { margin: 0; font-size: 1.15rem; font-weight: 400; }
+dialog p { margin: 0.4rem 0 0; }
+dialog .field input { background: var(--bg); }
+.form-aside { width: 15rem; margin: 1rem auto 0; text-align: center; }
+.form-aside .quiet { margin-top: 1rem; }
+@media (min-width: 40rem) {
+  dialog:has(.form-split) { width: 38rem; }
+  .form-split { display: grid; grid-template-columns: 15rem 1fr; gap: 1.75rem; }
+}
+.form-error { color: var(--accent); }
+.form-error:empty { display: none; }
+.form-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.5rem; }
 
 /* ---------- floating panels ---------- */
 
@@ -684,8 +769,8 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
 .set-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.25rem;
-  margin-top: 0.4rem;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
   font-size: 0.875rem;
 }
 
@@ -698,6 +783,8 @@ p .icon { display: inline-block; vertical-align: -0.3em; }
   padding: 0.6rem 0;
   border: 0;
 }
+/* paper colours do nothing in the dark theme */
+:root[data-theme="dark"] .swatches { display: none; }
 .swatches input {
   appearance: none;
   width: 1.65rem;
@@ -793,23 +880,27 @@ kbd {
   -webkit-touch-callout: none;
 }
 
-/* The tap-zone hint: a veil of the page's own paper. Every cell turns forward
-   except the two outlined ones. */
+/* The tap-zone hint. Green everywhere (forward); the menu and back cells paint
+   over it. These colours are fixed: they do not follow the theme or the paper. */
 #tapzones {
   position: fixed;
   inset: 0;
   z-index: 8;
   display: grid;
   grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  background: rgba(120, 200, 130, 0.4);
   pointer-events: none;
   transition: opacity 0.35s;
 }
 #tapzones.off { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { #tapzones { transition: none; } }
-.tz { display: grid; place-items: center; font-size: 1.15rem; }
-.tz-menu, .tz-prev {
-  background: var(--card);
-  border: 1px solid color-mix(in srgb, var(--fg) 30%, var(--bg));
+.tz {
+  display: grid;
+  place-items: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000;
 }
-.tz-prev { border-top: 0; }
+.tz-menu { background: rgba(70, 75, 100, 0.6); }
+.tz-prev { background: rgba(235, 120, 150, 0.45); }
