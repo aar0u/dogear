@@ -1,58 +1,58 @@
+/* ---------- colour ----------
+
+   One sheet of paper carries every screen. A theme or a paper picks --bg, --fg
+   and --accent; text greys, lines and raised surfaces are mixed from those, so
+   all of them sit right on every paper. Do not give a screen its own background.
+   --accent is for progress, the current item and chapter heads, nothing else. */
+
 :root {
+  color-scheme: light;
   --bg: #f7f2e9;
   --fg: #2c2620;
-  --muted: #8d8478;
-  --card: #fffdf8;
-  --border: #e4dccd;
-  --accent: #a05e2a;
-  --bar-bg: rgba(247, 242, 233, 0.92);
-  --hl: rgba(160, 94, 42, 0.18);
+  --accent: #8f2a1e;
+  --lift: 45%;
+  --muted: color-mix(in srgb, var(--fg) 72%, var(--bg));
+  --border: color-mix(in srgb, var(--fg) 16%, var(--bg));
+  --card: color-mix(in srgb, #fff var(--lift), var(--bg));
+  --bar-bg: color-mix(in srgb, var(--bg) 92%, transparent);
+  --hl: color-mix(in srgb, var(--accent) 18%, transparent);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
 }
 
-/* paper colors (背景顏色) — light-reading only; these must stay ABOVE the
-   dark blocks so an active dark theme wins over a picked paper color */
-:root[data-bg="light-brown"]  { --bg: #f6efdc; --bar-bg: rgba(246, 239, 220, 0.92); }
-:root[data-bg="mid-brown"]    { --bg: #e5d099; --bar-bg: rgba(229, 208, 153, 0.92); }
-:root[data-bg="gold-brown"]   { --bg: #e0cb97; --bar-bg: rgba(224, 203, 151, 0.92); }
-:root[data-bg="dark-brown"]   { --bg: #cfba9f; --bar-bg: rgba(207, 186, 159, 0.92); }
-:root[data-bg="snow-white"]   { --bg: #ffffff; --bar-bg: rgba(255, 255, 255, 0.92); }
-:root[data-bg="pink"]         { --bg: #f9d9da; --bar-bg: rgba(249, 217, 218, 0.92); }
-:root[data-bg="light-orange"] { --bg: #fbe7cf; --bar-bg: rgba(251, 231, 207, 0.92); }
-:root[data-bg="light-yellow"] { --bg: #ffffdd; --bar-bg: rgba(255, 255, 221, 0.92); }
-:root[data-bg="light-green"]  { --bg: #e0fedc; --bar-bg: rgba(224, 254, 220, 0.92); }
-:root[data-bg="light-cyan"]   { --bg: #e0fefe; --bar-bg: rgba(224, 254, 254, 0.92); }
-:root[data-bg="light-blue"]   { --bg: #deebfc; --bar-bg: rgba(222, 235, 252, 0.92); }
-:root[data-bg="light-purple"] { --bg: #dfdefd; --bar-bg: rgba(223, 222, 253, 0.92); }
-:root[data-bg="magenta"]      { --bg: #fae0fd; --bar-bg: rgba(250, 224, 253, 0.92); }
+/* Paper colours (背景颜色), also worn by the swatches in the settings panel.
+   Light themes only: the dark block below wins on :root by specificity. */
+[data-bg=""]             { --bg: #f7f2e9; }
+[data-bg="light-brown"]  { --bg: #f6efdc; }
+[data-bg="mid-brown"]    { --bg: #e5d099; }
+[data-bg="gold-brown"]   { --bg: #e0cb97; }
+[data-bg="dark-brown"]   { --bg: #cfba9f; }
+[data-bg="snow-white"]   { --bg: #ffffff; }
+[data-bg="pink"]         { --bg: #f9d9da; }
+[data-bg="light-orange"] { --bg: #fbe7cf; }
+[data-bg="light-yellow"] { --bg: #ffffdd; }
+[data-bg="light-green"]  { --bg: #e0fedc; }
+[data-bg="light-cyan"]   { --bg: #e0fefe; }
+[data-bg="light-blue"]   { --bg: #deebfc; }
+[data-bg="light-purple"] { --bg: #dfdefd; }
+[data-bg="magenta"]      { --bg: #fae0fd; }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #17181c;
   --fg: #c9c5bc;
-  --muted: #7d7a72;
-  --card: #1f2126;
-  --border: #2e3138;
-  --accent: #d29a63;
-  --bar-bg: rgba(23, 24, 28, 0.92);
-  --hl: rgba(210, 154, 99, 0.28);
+  --accent: #d98a74;
+  --lift: 5%;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] {
-    --bg: #17181c;
-    --fg: #c9c5bc;
-    --muted: #7d7a72;
-    --card: #1f2126;
-    --border: #2e3138;
-    --accent: #d29a63;
-    --bar-bg: rgba(23, 24, 28, 0.92);
-    --hl: rgba(210, 154, 99, 0.28);
-  }
-}
+/* ---------- base ---------- */
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 /* LXGW WenKai (see /fonts/wenkai/wenkai.css): ~100 unicode-range slices, so a
-   page downloads only the slices holding the characters it shows */
+   page downloads only the slices holding the characters it shows. It ships one
+   weight, so the interface ranks text by size and grey: bold would be faked. */
 body {
   margin: 0;
   background: var(--bg);
@@ -64,48 +64,312 @@ body {
 }
 
 .muted { color: var(--muted); }
-.small { font-size: 0.85rem; }
-code {
-  font-family: ui-monospace, Menlo, monospace;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0 0.3em;
-}
+.small { font-size: 0.875rem; }
 
 button {
   font: inherit;
   color: inherit;
   background: none;
   border: none;
+  padding: 0;
   cursor: pointer;
 }
+button:disabled { opacity: 0.4; cursor: default; }
 
+/* a link inside a sentence or a notice */
 .linklike {
-  color: var(--accent);
+  color: inherit;
   text-decoration: underline;
-  padding: 0;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
 }
+
+/* a standalone action in a header, a row or a footer: no underline, and padded
+   for a thumb without moving its neighbours */
+.quiet {
+  padding: 0.5rem 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .linklike:hover { text-decoration-color: currentColor; }
+  .quiet:not(:disabled):hover { color: var(--fg); }
+}
+
+/* the one main action on a screen */
+.btn {
+  display: inline-block;
+  padding: 0.55rem 1.2rem;
+  color: var(--bg);
+  background: var(--fg);
+  border-radius: 6px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .btn:not(:disabled):hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
+}
+
+input:is([type="text"], [type="password"], [type="search"]), select {
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* Keyboard focus: one thin ring, instead of the browser's thick black one. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+:is(input, select):focus-visible { outline-offset: -1px; }
+
+.icon {
+  display: block;
+  width: 1.3rem;
+  height: 1.3rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+p .icon { display: inline-block; vertical-align: -0.3em; }
+
+/* a thin line filled as far as you have got: reading progress, an upload */
+.bar {
+  display: block;
+  height: 2px;
+  background: var(--border);
+}
+.bar > span { display: block; width: 0; height: 100%; background: var(--accent); }
 
 /* The app mark. A pseudo-element rather than an <img> on purpose: applyI18n()
    assigns node.textContent on every [data-i18n] node when the language changes,
-   which would throw away a child element — a ::before survives it. Sized in em
-   so one rule serves the library heading and the toolbar button, each getting
-   a mark in proportion to the text beside it. */
+   which would throw away a child element — a ::before survives it. */
 .brand::before {
   content: "";
   display: inline-block;
-  width: 1.15em;
-  height: 1.15em;
-  margin-inline-end: 0.35em;
-  vertical-align: -0.2em;
+  width: 1.2em;
+  height: 1.2em;
+  margin-inline-end: 0.4em;
+  vertical-align: -0.25em;
+  border-radius: 0.2em;
   background: url("/icons/mark.png") center / contain no-repeat;
 }
 
-/* in the toolbar the mark IS the button; nothing follows it */
-.iconbtn.brand::before { margin-inline-end: 0; }
+/* ---------- screens (everything but the reader) ---------- */
 
-/* ---------- top bar ---------- */
+.library {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: calc(1.25rem + env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+    calc(2rem + env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  line-height: 1.6;
+}
+.library h1, .library h2 { margin: 0; font-weight: 400; }
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2.75rem;
+  margin-bottom: 1.75rem;
+}
+.masthead h1 { font-size: 1.35rem; line-height: 1.2; }
+
+.library h2 { font-size: 1.25rem; }
+.library h2.label { margin-bottom: 0.9rem; font-size: 0.9375rem; color: var(--muted); }
+.library h2 + p { margin-top: 0.4rem; }
+
+.guide-steps { margin: 1.25rem 0; padding-left: 1.4rem; line-height: 2; }
+.guide-steps li::marker { color: var(--muted); }
+
+/* the key gate (renderKeyGate): one field, thumb-sized on a phone */
+#keyForm { display: flex; gap: 0.6rem; max-width: 26rem; margin: 1.25rem 0; }
+#keyForm input { flex: 1; }
+
+/* ---------- covers ----------
+
+   A book without a cover image wears a 线装书-style cloth cover with a pasted
+   题签 carrying its title in 直排. Cloth and slip are MATERIAL colours, not theme
+   tokens: a book's cover does not change with the room's light. A real cover
+   (books/<id>/cover.jpg) paints over the cloth, and the <img>'s error handler
+   removes it, so the cloth IS the fallback. */
+
+.cover {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 3px;
+}
+/* the hairline keeps a pale cover from dissolving into pale paper */
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: inherit;
+}
+.cloth-0 { background: #46525f; }
+.cloth-1 { background: #4e5c50; }
+.cloth-2 { background: #6d5040; }
+.cloth-3 { background: #5a4b57; }
+
+.cover .slip {
+  position: absolute;
+  top: 7cqi;
+  left: 7cqi;
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 2cqi;
+  max-height: calc(100% - 14cqi);
+  padding: 5cqi 3.5cqi;
+  font-size: 11cqi;
+  line-height: 1.15;
+  letter-spacing: 0.12em;
+  color: #2c2620;
+  background: #f4eddb;
+}
+.cover .slip > span {
+  writing-mode: vertical-rl;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cover .slip-author { margin-top: 1.2em; font-size: 0.68em; opacity: 0.75; }
+
+.coverimg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- bookshelf ---------- */
+
+.book-card { display: block; color: inherit; text-decoration: none; }
+.book-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.book-meta { font-size: 0.875rem; color: var(--muted); }
+
+/* the open book leads the shelf */
+.hero { position: relative; margin-bottom: 2.5rem; }
+.hero .book-card {
+  display: grid;
+  grid-template-columns: clamp(6rem, 24vw, 8.5rem) minmax(0, 1fr);
+  gap: clamp(1rem, 4vw, 1.75rem);
+}
+.hero .cover { align-self: start; }
+/* label and title from the cover's top edge, progress on its bottom edge */
+.hero-info { display: grid; grid-template-rows: auto 1fr auto auto; gap: 0.5rem; }
+.hero .book-title { align-self: start; -webkit-line-clamp: 3; font-size: clamp(1.15rem, 4.4vw, 1.5rem); }
+/* the button shares the "continue" line, above the title */
+.hero-tag { padding-inline-end: 2.75rem; }
+.hero .shelf-offline { position: absolute; top: -0.7rem; inset-inline-end: -0.7rem; }
+
+.cover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
+  gap: 1.5rem 1.25rem;
+}
+.cover-grid .book-row { position: relative; }
+.cover-grid .book-title { margin-top: 0.6rem; }
+.cover-grid .book-meta {
+  display: block;
+  margin-inline-end: 1.4rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 44 px, the thumb size iOS asks for; the negative offsets put the glyph itself
+   on the column's edge and the caption's line */
+.shelf-offline {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--muted);
+}
+.cover-grid .shelf-offline { position: absolute; bottom: -0.7rem; inset-inline-end: -0.7rem; }
+.cover-grid .shelf-offline .icon { width: 1.1rem; height: 1.1rem; }
+@media (hover: hover) {
+  .shelf-offline:hover { color: var(--fg); }
+}
+.shelf-offline.active { color: var(--accent); }
+.shelf-offline.busy { animation: shelf-pulse 1.1s ease-in-out infinite; }
+@keyframes shelf-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) {
+  .shelf-offline.busy { animation: none; opacity: 0.45; }
+}
+
+.shelf-footer {
+  margin-top: 3rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.shelf-footer p { margin: 0.25rem 0 0; }
+.shelf-actions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+
+/* ---------- manage books ---------- */
+
+/* The file input stays in place for the keyboard; the label is what shows. */
+#upFile { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#upFile:focus-visible + .btn { outline: 2px solid var(--accent); outline-offset: 2px; }
+#upFile:disabled + .btn { opacity: 0.4; cursor: default; }
+
+/* once a file is chosen, "start upload" is the main action */
+#upFile + .btn:has(~ #upForm:not([hidden])) {
+  color: var(--fg);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+#upForm { max-width: 30rem; }
+.field { display: grid; gap: 0.3rem; margin: 1rem 0; }
+.field > span { font-size: 0.875rem; color: var(--muted); }
+#upRun { margin: 1.5rem 0; }
+#upFill { transition: width 0.3s; }
+#upMsg:empty { display: none; }
+.updone { color: var(--fg); }
+
+.up-manage { margin-top: 2.5rem; }
+.upbooks { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.upbooks li {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.upbooks .slip { display: none; } /* unreadable at this size */
+.upbooks .book-title { -webkit-line-clamp: 2; }
+.up-actions { display: flex; gap: 1.25rem; font-size: 0.875rem; white-space: nowrap; }
+.up-actions .armed, .up-actions .armed:hover { color: var(--accent); }
+@media (max-width: 30rem) {
+  .upbooks .cover { grid-row: span 2; align-self: start; }
+  .up-actions { grid-column: 2; margin-bottom: -0.4rem; }
+}
+
+/* ---------- reader bars ---------- */
 
 /* Both bars are overlays (fixed, hidden by default — tap the middle of the
    screen to toggle) so showing them never reflows or shifts the text. */
@@ -113,54 +377,85 @@ button {
 :root:not([data-bars]) .topbar,
 :root:not([data-bars]) .botnav { display: none; }
 
-.topbar {
+.topbar, .botnav {
   position: fixed;
-  top: 0;
   left: 0;
   right: 0;
   z-index: 10;
   display: flex;
   align-items: center;
+  background: var(--bar-bg);
+  backdrop-filter: blur(8px);
+}
+
+.topbar {
+  top: 0;
   gap: 0.25rem;
   /* the top inset matters in the installed (standalone) PWA, where the
      status bar is translucent and content draws under the notch */
   padding: max(0.4rem, env(safe-area-inset-top)) max(0.6rem, env(safe-area-inset-right)) 0.4rem max(0.6rem, env(safe-area-inset-left));
-  background: var(--bar-bg);
-  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
 
-.titles { flex: 1; min-width: 0; line-height: 1.25; }
-.btitle { font-size: 0.75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ctitle { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.titles { flex: 1; min-width: 0; line-height: 1.3; }
+.btitle, .ctitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btitle { font-size: 0.75rem; color: var(--muted); }
+.ctitle { font-size: 0.9rem; }
 
 .iconbtn {
-  padding: 0.35rem 0.5rem;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  text-decoration: none;
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0 0.3rem;
+  font-size: 1rem;
+  line-height: 1;
+  color: var(--muted);
+  text-decoration: none;
 }
 /* hover only where there is a pointer to hover with: on a touch screen :hover
    sticks to the last element tapped, which made a button that had just been
-   switched OFF look exactly like one switched on (the same background) */
+   switched OFF look exactly like one switched on */
 @media (hover: hover) {
-  .iconbtn:hover { background: var(--card); }
+  .iconbtn:hover { color: var(--fg); }
 }
-.iconbtn.active { color: var(--accent); background: var(--card); }
+.iconbtn.active { color: var(--accent); }
+/* in the toolbar the mark IS the button; nothing follows it */
+.iconbtn.brand::before { width: 1.6rem; height: 1.6rem; margin: 0; }
 
-/* A 390 px phone has to hold ten controls AND the title. The buttons never
-   shrink (a clipped glyph is worse than a clipped word), so at phone widths
-   they give up their side padding instead — otherwise .titles is squeezed
-   to a single character and the 章節標題 reads as one stray glyph. */
+/* A 390 px phone has to hold seven controls AND the title: the buttons give up
+   width, or .titles is squeezed to a single character. */
 @media (max-width: 430px) {
   .topbar {
-    gap: 0.1rem;
+    gap: 0;
     padding-left: max(0.35rem, env(safe-area-inset-left));
     padding-right: max(0.35rem, env(safe-area-inset-right));
   }
-  .topbar .iconbtn { padding: 0.35rem 0.28rem; }
+  .topbar .iconbtn { min-width: 2.05rem; padding: 0; }
+  .topbar .titles { padding-inline: 0.35rem; }
 }
+
+.botnav {
+  bottom: 0;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem max(1rem, env(safe-area-inset-right)) max(0.35rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  border-top: 1px solid var(--border);
+}
+.botnav button { padding: 0.6rem 0.25rem; }
+
+.progress {
+  cursor: pointer; /* a tap toggles full screen */
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+}
+.progress-line { display: flex; align-items: center; gap: 0.4rem; }
 
 /* ---------- content ---------- */
 
@@ -233,66 +528,29 @@ button {
   color: var(--accent);
 }
 
-/* ---------- bottom nav ---------- */
-
-.botnav {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.5rem max(1rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background: var(--bar-bg);
-  backdrop-filter: blur(8px);
-  border-top: 1px solid var(--border);
-}
-
-.botnav button {
-  padding: 0.45rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
-}
-.botnav button:disabled { opacity: 0.35; cursor: default; }
-
-.progress {
-  cursor: pointer; /* a tap toggles full screen */
-  font-size: 0.8rem;
-  line-height: 1.3;
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  white-space: nowrap;
-}
-.progress-line { display: flex; align-items: center; gap: 0.4rem; }
+/* ---------- sync light ---------- */
 
 /* The sync light (see setSyncDot): the footer dot and the corner copy share
    these states and colours. amber = waiting to upload, ring = uploading,
    green = saved, red = failed. */
 .syncdot {
-  box-sizing: border-box;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   display: inline-block;
   background: transparent;
 }
 .syncdot.ok { background: #7fa06a; }
-.syncdot.pending { background: #cfa03f; }
+.syncdot.pending { background: #c08a2b; }
 .syncdot.sending {
-  border: 2px solid rgba(207, 160, 63, 0.3);
-  border-top-color: #cfa03f;
+  border: 2px solid rgba(192, 138, 43, 0.3);
+  border-top-color: #c08a2b;
   animation: syncspin 0.8s linear infinite;
 }
 .syncdot.err { background: #c0564f; }
 @keyframes syncspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .syncdot.sending { animation: none; border: 0; background: #cfa03f; }
+  .syncdot.sending { animation: none; border: 0; background: #c08a2b; }
 }
 
 /* the corner copy: bottom-left, clear of the centered player pill, never
@@ -304,9 +562,8 @@ button {
   z-index: 9;
   pointer-events: none;
 }
-#syncchip[hidden] { display: none; }
 
-/* 同步成功的一閃 (user 08-28). The footer dot above lives in a bar that is
+/* 同步成功的一闪 (user 08-28). The footer dot above lives in a bar that is
    hidden while reading, so "did the bookmark sync" had no answer on the page
    itself. This fixed corner dot blinks once per CONFIRMED exchange — a flush
    the server took, a bookmark pulled from another device — and is gone in
@@ -335,241 +592,191 @@ button {
   #syncflash.on { animation: none; opacity: 1; }
 }
 
-/* ---------- audio player ---------- */
+/* ---------- floating panels ---------- */
 
-/* near-transparent on purpose: the bar floats over the page while reading,
-   so the text behind stays visible — the blur alone keeps glyphs legible */
-.playerbar {
+.playerbar, .jumpnote, #settingsPanel, #kbdHelp {
   position: fixed;
-  bottom: calc(3.6rem + env(safe-area-inset-bottom));
+  z-index: 12;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.playerbar, .jumpnote {
   left: 50%;
   transform: translateX(-50%);
-  z-index: 11;
+  bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: calc(100vw - 1rem);
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.3rem 0.55rem;
-  background: color-mix(in srgb, var(--bar-bg) 35%, transparent);
+}
+
+/* half transparent on purpose: the bar floats over the page while reading, so
+   the text behind stays visible */
+.playerbar {
+  z-index: 11;
+  gap: 0.15rem;
+  padding: 0.25rem 0.4rem;
+  background: color-mix(in srgb, var(--bg) 65%, transparent);
   backdrop-filter: blur(8px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
   white-space: nowrap;
 }
-
-.playerbar .iconbtn {
-  font-size: 1.4rem;
-  padding: 0.4rem 0.65rem;
-}
-/* the engine button is a word, not a glyph — status-text size; accent while
-   the engine running is the fallback rather than the chosen default */
-.playerbar .engbtn { font-size: 0.85rem; padding: 0.55rem 0.5rem; }
-/* speed reads like the 語音 5/15 counter beside it: same size, same grey */
-.playerbar .ratebtn { font-size: 0.8rem; color: var(--muted); padding: 0.55rem 0.5rem; }
-.playerbar .engbtn.fallback { color: var(--accent); }
-
-/* with the botnav hidden the player can sit at the bottom edge */
-:root:not([data-bars]) .playerbar {
-  bottom: calc(0.8rem + env(safe-area-inset-bottom));
-}
-
+:root[data-bars] .playerbar { bottom: calc(3.9rem + env(safe-area-inset-bottom)); }
+.playerbar .iconbtn { min-height: 2.5rem; color: var(--fg); }
+/* the speed, the timer and the engine are words, not glyphs: status-text size */
+.playerbar :is(.ratebtn, .engbtn) { font-size: 0.85rem; color: var(--muted); }
+/* accent while the engine running is the fallback rather than the chosen default */
+.playerbar :is(.engbtn.fallback, .ratebtn.active) { color: var(--accent); }
 .player-status {
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-width: 5.5rem;
-  text-align: center;
-}
-
-/* ---------- bookmark jump notice ---------- */
-
-.jumpnote {
-  position: fixed;
-  bottom: calc(0.8rem + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 12;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: min(94vw, 32rem);
-  padding: 0.5rem 0.4rem 0.5rem 0.8rem;
-  background: var(--bar-bg);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-  font-size: 0.85rem;
-}
-
-/* while the player is open the notice sits above it, not on its buttons */
-:root:has(.playerbar) .jumpnote { bottom: calc(4.8rem + env(safe-area-inset-bottom)); }
-:root[data-bars]:has(.playerbar) .jumpnote { bottom: calc(7.6rem + env(safe-area-inset-bottom)); }
-
-.jumpnote-text {
+  flex: 0 1 auto;
+  min-width: 4.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
-.jumpnote .linklike { white-space: nowrap; }
-#leavenote { padding-right: 0.8rem; white-space: nowrap; }
+@media (max-width: 430px) {
+  .playerbar { gap: 0; }
+  .playerbar .iconbtn { min-width: 2rem; padding: 0 0.2rem; }
+  .player-status { min-width: 0; }
+}
 
-/* ---------- table of contents ---------- */
+/* the notice: a jump to another place, a download offer, "returning…" */
+.jumpnote {
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.4rem 0.25rem 1rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+@media (min-width: 34rem) { .jumpnote { max-width: 32rem; } }
+/* while the player is open the notice sits above it, not on its buttons */
+:root:has(.playerbar) .jumpnote { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+:root[data-bars]:has(.playerbar) .jumpnote { bottom: calc(7.7rem + env(safe-area-inset-bottom)); }
+.jumpnote-text { min-width: 0; overflow-wrap: anywhere; }
+.jumpnote .linklike { white-space: nowrap; }
+#leavenote { padding-right: 1rem; }
+
+#settingsPanel, #kbdHelp {
+  top: calc(3.6rem + env(safe-area-inset-top));
+  right: max(0.6rem, env(safe-area-inset-right));
+  max-height: calc(100dvh - 4.6rem - env(safe-area-inset-top));
+  overflow-y: auto;
+  padding: 0.5rem 1rem 0.75rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+#settingsPanel { width: min(19rem, calc(100vw - 1.2rem)); }
+#kbdHelp { width: min(23rem, calc(100vw - 1.2rem)); padding-top: 0; }
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.35rem 0;
+}
+.set-row select { width: 9rem; padding: 0.35rem 0.5rem; background: var(--bg); }
+.set-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  margin-top: 0.4rem;
+  font-size: 0.875rem;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(7, auto);
+  justify-content: space-between;
+  gap: 0.6rem 0;
+  margin: 0;
+  padding: 0.6rem 0;
+  border: 0;
+}
+.swatches input {
+  appearance: none;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid rgba(128, 110, 90, 0.45);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatches input:checked { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent); }
+.swatches input:focus-visible { border-radius: 50%; outline-offset: 5px; }
+
+.kbd-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.25rem 0;
+  font-size: 0.9rem;
+}
+.kbd-row span:last-child { display: flex; gap: 0.3rem; }
+kbd {
+  min-width: 1.6rem;
+  padding: 0.05rem 0.4rem;
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* ---------- contents and bookmarks ---------- */
 
 .toc {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(20rem, 85vw);
+  width: min(21rem, 86vw);
   z-index: 20;
-  background: var(--card);
-  border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.15);
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow);
 }
 
-.toc[hidden] { display: none; }
+.toc-head { display: flex; align-items: center; justify-content: space-between; min-height: 3.25rem; }
+.toc .toc-head { padding: env(safe-area-inset-top) 0.6rem 0 1.25rem; }
+#kbdHelp .toc-head { margin-inline-end: -0.4rem; }
 
-.toc-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: max(0.6rem, env(safe-area-inset-top)) 0.6rem 0.6rem 1rem;
-  border-bottom: 1px solid var(--border);
+.toc-search { padding: 0 1.25rem 0.75rem; }
+.toc-filter { width: 100%; }
+
+.toc-list {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border);
 }
-
-.toc-search { padding: 0.5rem 1rem; border-bottom: 1px solid var(--border); }
-.toc-filter {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.4rem 0.6rem;
-  font: inherit;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.toc-item[hidden] { display: none; }
-
-.toc-list { overflow-y: auto; flex: 1; }
-
 .toc-item {
   display: block;
   width: 100%;
+  padding: 0.6rem 1.25rem;
+  font-size: 0.9375rem;
   text-align: left;
-  padding: 0.55rem 1rem;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.9rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mark-row { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
-.mark-row .toc-item { flex: 1; min-width: 0; border-bottom: 0; }
+.toc-item:focus-visible { outline-offset: -2px; }
+.toc-item.current { color: var(--accent); }
+.mark-add { color: var(--muted); }
+.mark-row { display: flex; align-items: center; padding-inline-end: 0.6rem; }
+.mark-row .toc-item { flex: 1; min-width: 0; }
 @media (hover: hover) {
-  .toc-item:hover { background: var(--bg); }
-}
-.toc-item.current { color: var(--accent); font-weight: 600; }
-
-/* ---------- library ---------- */
-
-.library {
-  max-width: 36rem;
-  margin: 0 auto;
-  padding: 2.5rem 1.2rem;
-}
-
-.library h1 { font-size: 1.5rem; }
-
-/* the install guide (renderInstallGuide) */
-.library h2 { font-size: 1.1rem; margin: 1.5rem 0 0.4rem; }
-.guide-steps { margin: 1rem 0; padding-left: 1.4rem; line-height: 2; }
-
-/* the key gate (renderKeyGate): one field, thumb-sized on a phone */
-#keyForm { display: flex; gap: 0.6rem; margin: 1rem 0; }
-#keyForm input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  padding: 0.55rem 0.7rem;
-  color: var(--fg);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-/* Keyboard focus: one thin ring in the accent colour, instead of the browser's
-   thick black one (which also showed after a mouse click on a list). Kept for
-   keyboard use, where it is the only sign of where you are. */
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.set-row select:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-}
-
-/* ---------- reading settings (toggleSettings) ---------- */
-
-#settingsPanel {
-  position: fixed;
-  top: calc(3.4rem + env(safe-area-inset-top));
-  right: max(0.6rem, env(safe-area-inset-right));
-  z-index: 12;
-  width: min(18rem, 92vw);
-  padding: 0.35rem 0.9rem 0.55rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-.set-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.8rem;
-  padding: 0.5rem 0;
-}
-.set-links { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin-top: 0.4rem; font-size: 0.85rem; }
-
-#kbdHelp {
-  position: fixed;
-  top: calc(3.4rem + env(safe-area-inset-top));
-  right: max(0.6rem, env(safe-area-inset-right));
-  z-index: 12;
-  width: min(22rem, 92vw);
-  padding: 0 0.9rem 0.6rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-  -webkit-user-select: none;
-  user-select: none;
-}
-#kbdHelp .toc-head { padding-inline: 0; }
-.kbd-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.3rem 0; font-size: 0.9rem; }
-.kbd-row span:last-child { display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
-kbd {
-  font: inherit;
-  font-size: 0.8rem;
-  padding: 0.05rem 0.4rem;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-}
-.set-row select {
-  font: inherit;
-  min-width: 7.5rem;
-  padding: 0.35rem 0.5rem;
-  color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  .toc-item:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 }
 
 /* ---------- touch ---------- */
@@ -580,247 +787,29 @@ kbd {
 
 /* The controls are never text: a tap on the title in the top bar, or on the
    progress line in the bottom one, must not select it. */
-.topbar, .botnav, .playerbar, .toc, #settingsPanel, .jumpnote, #syncchip, #tapzones {
+.topbar, .botnav, .playerbar, .toc, #settingsPanel, #kbdHelp, .jumpnote, #syncchip, #tapzones {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-/* The tap-zone hint (showTapZones). Same 3×3 geometry as tapZone() in app.js:
-   green everywhere (forward), the centre cell is the menu, the one below it is
-   back. Later siblings paint over earlier ones. */
+/* The tap-zone hint: a veil of the page's own paper. Every cell turns forward
+   except the two outlined ones. */
 #tapzones {
   position: fixed;
   inset: 0;
   z-index: 8;
+  display: grid;
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
   pointer-events: none;
   transition: opacity 0.35s;
 }
 #tapzones.off { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { #tapzones { transition: none; } }
-.tz {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.tz span {
-  font-size: 1.6rem;
-  font-weight: 700;
-  color: #fff;
-  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000;
-}
-.tz-next { inset: 0; background: rgba(120, 200, 130, 0.4); }
-.tz-top { left: 33.333%; top: 0; width: 33.334%; height: 33.333%; }
-.tz-left { left: 0; top: 33.333%; width: 33.333%; height: 33.334%; }
-.tz-right { left: 66.667%; top: 33.333%; width: 33.333%; height: 33.334%; }
-.tz-menu { left: 33.333%; top: 33.333%; width: 33.334%; height: 33.334%; background: rgba(70, 75, 100, 0.6); }
-.tz-prev { left: 33.333%; top: 66.667%; width: 33.334%; height: 33.333%; background: rgba(235, 120, 150, 0.45); }
-
-/* ---------- upload a book ---------- */
-
-#uploadScreen label { display: flex; align-items: center; gap: 0.6rem; }
-#uploadScreen label span { min-width: 3rem; }
-#uploadScreen input[type="text"] {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  padding: 0.55rem 0.7rem;
-  color: var(--fg);
+.tz { display: grid; place-items: center; font-size: 1.15rem; }
+.tz-menu, .tz-prev {
   background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fg) 30%, var(--bg));
 }
-#uploadScreen input[type="file"] { font: inherit; max-width: 100%; }
-.upwarn { color: var(--accent); }
-.updone { color: var(--fg); font-weight: 600; }
-#uploadScreen select {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  padding: 0.55rem 0.7rem;
-  color: var(--fg);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.upbooks { margin: 0.4rem 0 1rem; padding-left: 1.1rem; }
-.upbooks li { margin: 0.35rem 0; }
-.upbar {
-  display: block;
-  height: 6px;
-  margin: 0.8rem 0;
-  border-radius: 3px;
-  background: var(--border);
-  overflow: hidden;
-}
-.upfill {
-  display: block;
-  width: 0;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.3s;
-}
-
-/* ---------- 書衣 (the shelf's covers) ----------
-
-   Every book wears a 線裝書-style cloth cover with a pasted 題簽 carrying
-   the title in 直排. Cloth and slip are MATERIAL colors, not theme tokens:
-   a book's cover does not change with the room's light, and the fixed
-   tones were picked to stand on all thirteen papers and the dark theme.
-   A real cover image (books/<id>/cover.jpg) paints over the cloth when it
-   exists; the <img>'s error handler removes it, so the cloth IS the fallback. */
-
-.cover {
-  position: relative;
-  border-radius: 6px;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-.cloth-0 { background: linear-gradient(135deg, rgba(255, 255, 255, 0.10), transparent), #3d4a5c; }
-.cloth-1 { background: linear-gradient(135deg, rgba(255, 255, 255, 0.10), transparent), #47584c; }
-.cloth-2 { background: linear-gradient(135deg, rgba(255, 255, 255, 0.10), transparent), #6e4a38; }
-.cloth-3 { background: linear-gradient(135deg, rgba(255, 255, 255, 0.10), transparent), #574457; }
-
-.cover .slip {
-  position: absolute;
-  top: 7px;
-  left: 8px;                     /* 題簽貼於封面左上 */
-  max-height: calc(100% - 22px);
-  overflow: hidden;
-  background: #f7f1df;
-  color: #2c2620;
-  border: 1px solid rgba(60, 45, 20, 0.35);
-  box-shadow: inset 0 0 0 2px #f7f1df, inset 0 0 0 3px rgba(60, 45, 20, 0.25);
-  padding: 10px 5px;
-  writing-mode: vertical-rl;
-  font-size: 1.15rem;
-  letter-spacing: 0.18em;
-  line-height: 1;
-}
-
-/* 落款: the author in smaller characters on their own column — vertical-rl
-   wraps blocks leftward, so the span lands beside the title — starting
-   lower, the way a 題簽 signs itself */
-.cover .slip-author {
-  display: block;
-  margin-top: 1.1em;
-  font-size: 0.68em;
-  letter-spacing: 0.12em;
-  opacity: 0.85;
-}
-
-.cover .coverimg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: inherit;
-}
-
-/* an in-progress book: silk tab peeking from the pages */
-.cover .tab {
-  position: absolute;
-  right: 10px;
-  bottom: -6px;
-  width: 8px;
-  height: 26px;
-  background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), 50% 100%, 0 calc(100% - 5px));
-}
-
-/* Generic row/card BEFORE the hero rules: .hero-card re-declares display
-   at equal specificity, so its flex must come later in the cascade. */
-.book-row { position: relative; }
-.book-card { display: block; color: inherit; text-decoration: none; }
-
-/* 續讀 hero: the open book, one thumb-tap tall */
-.hero { margin: 1.4rem 0; }
-.hero-card {
-  display: flex;
-  gap: 1rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 0.9rem;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
-  color: inherit;
-  text-decoration: none;
-}
-.hero-card .cover { flex: 0 0 88px; height: 116px; }
-.hero-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.3rem;
-}
-.hero-tag { font-size: 0.75rem; color: var(--accent); letter-spacing: 0.35em; }
-.hero-title { font-size: 1.4rem; line-height: 1.25; }
-.hero-where {
-  font-size: 0.85rem;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* the reading thread: filled as far as you've read */
-.thread { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
-.thread .bar {
-  flex: 1;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-  display: block;
-}
-.thread .fill { height: 100%; border-radius: 2px; background: var(--accent); display: block; }
-.thread .pct { font-size: 0.75rem; color: var(--muted); }
-
-.cover-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1.1rem 1rem;
-  margin: 1.5rem 0;
-}
-.cover-grid .cover { aspect-ratio: 4 / 5; }
-.grid-meta { margin-top: 0.4rem; font-size: 0.8rem; color: var(--muted); }
-.grid-meta .acc { color: var(--accent); }
-
-/* The ⇣ sits ON the cover but outside its <a> — sized to the 44 px iOS asks
-   for, because on a phone this is a thumb target and not a tooltip. Quiet
-   over the cloth: a faint dark wash and a cream glyph (material colors,
-   like the cover it sits on), so it reads on every tone without becoming
-   the cover's loudest element. */
-.shelf-offline {
-  position: absolute;
-  top: 0.35rem;
-  inset-inline-end: 0.35rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  font-size: 1.1rem;
-  color: rgba(247, 241, 223, 0.85);
-  background: rgba(0, 0, 0, 0.22);
-  border-radius: 10px;
-}
-@media (hover: hover) {
-  .shelf-offline:hover { background: rgba(0, 0, 0, 0.35); }
-}
-.shelf-offline.active {
-  color: var(--accent);
-  background: rgba(247, 241, 223, 0.92);
-  border: 1px solid var(--accent);
-}
-.shelf-offline.busy { animation: shelf-pulse 1.1s ease-in-out infinite; }
-@keyframes shelf-pulse { 50% { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) {
-  .shelf-offline.busy { animation: none; opacity: 0.45; }
-}
-/* on the hero the ⇣ sits over the card, not the cloth — token chrome there */
-.hero .shelf-offline { background: none; color: var(--muted); }
-.hero .shelf-offline.active { background: none; }
+.tz-prev { border-top: 0; }

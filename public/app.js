@@ -19,6 +19,48 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// Line icons on a 24-unit grid; colour, size and stroke come from .icon in
+// app.css. Drawn here because the emoji and symbol characters they replace look
+// different on every system and are missing on some.
+const ICONS = {
+  listen: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11",
+  download: "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14",
+  saved: "M5 19.5h14M6.5 10.5l4 4 7.5-8.5",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4",
+  list: "M4.5 7h15M4.5 12h15M4.5 17h15",
+  bookmark: "M7 4.5h10v15l-5-4-5 4z",
+  close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  play: "M8 5.5v13l10.5-6.5z",
+  pause: "M9 6v12M15 6v12",
+  back: "M18 6v12l-8.5-6zM6 6v12",
+  forward: "M6 6v12l8.5-6zM18 6v12",
+  moon: "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z",
+};
+
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const closeButton = (onclick) => el("button", { class: "iconbtn", title: t("ui.close"), onclick }, icon("close"));
+
+const panelHead = (title, onclose) => el("div", { class: "toc-head" }, el("span", {}, title), closeButton(onclose));
+
+// a dismissable notice floating at the bottom of the reader
+function showNote(text, ...actions) {
+  const note = el("div", { class: "jumpnote" },
+    el("span", { class: "jumpnote-text" }, text), ...actions, closeButton(() => note.remove()));
+  document.body.append(note);
+  return note;
+}
+
 // ---------- the network cap ----------
 //
 // A dying cellular connection does not FAIL fetches, it hangs them for 60+ s.
@@ -113,11 +155,17 @@ function toggleWake() {
   applyWakeLock();
 }
 
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+systemDark.addEventListener("change", applySettings);
+
 function applySettings() {
   const root = document.documentElement;
-  root.dataset.theme = settings.theme;
+  // "auto" is resolved here, so the CSS knows only light and dark
+  root.dataset.theme = settings.theme === "auto" ? (systemDark.matches ? "dark" : "light") : settings.theme;
   if (settings.bg) root.dataset.bg = settings.bg;
   else delete root.dataset.bg;
+  // the browser's own bars take the paper colour too
+  $('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
   applyGrid(); // the line size and height are derived from the settings
 }
 
@@ -161,10 +209,9 @@ function toggleFullscreen() {
 
 // ---------- the reading-settings panel ----------
 //
-// Theme, paper colour, text size and line spacing are lists you pick from, not
-// buttons that cycle: a cycle makes you press through the choices you do not
-// want (light → dark → auto, where auto looks like light, took two presses to
-// get back to light), and a button cannot say what it is set to.
+// Lists and swatches you pick from, not buttons that cycle: a cycle makes you
+// press through the choices you do not want, and a button cannot say what it is
+// set to.
 
 // The sizes offered, in pixels; the stored value is always among them.
 function sizeOptions() {
@@ -186,9 +233,15 @@ function toggleSettings() {
     row("set.theme", select(
       [["auto", t("theme.auto")], ["light", t("theme.light")], ["dark", t("theme.dark")]],
       settings.theme, (v) => { settings.theme = v; })),
-    row("set.bg", select(
-      BACKGROUNDS.map((b) => [b, t("bg." + (b || "default"))]),
-      settings.bg, (v) => { settings.bg = v; })),
+    // each swatch wears its paper through the same [data-bg] rules as the page
+    el("fieldset", { class: "swatches", "aria-label": t("set.bg") },
+      BACKGROUNDS.map((b) => {
+        const name = t("bg." + (b || "default"));
+        return el("input", {
+          type: "radio", name: "bg", "data-bg": b, title: name, "aria-label": name,
+          checked: b === settings.bg, onchange: () => { settings.bg = b; },
+        });
+      })),
     row("set.size", select(sizeOptions(), settings.size, (v) => { settings.size = Number(v); reanchor(); })),
     row("set.leading", select(
       LEADINGS.map((l) => [l, String(+l.toFixed(2))]),
@@ -197,10 +250,10 @@ function toggleSettings() {
       WIDTHS.map((w) => [w, t("width." + w)]),
       settings.width, (v) => { settings.width = Number(v); reanchor(); })),
     el("div", { class: "set-links" },
-      el("button", { class: "linklike", onclick: resetSettings }, t("set.reset")),
+      el("button", { class: "quiet", onclick: resetSettings }, t("set.reset")),
       // keyboard help is for a keyboard: not offered on a touch-only screen
       matchMedia("(pointer: fine)").matches
-        ? el("button", { class: "linklike", onclick: toggleHelp }, t("set.keys")) : null));
+        ? el("button", { class: "quiet", onclick: toggleHelp }, t("set.keys")) : null));
   document.body.append(panel);
   // a press anywhere outside closes it
   const close = (e) => {
@@ -332,7 +385,7 @@ async function boot() {
       else renderLibrary();
     }
     else if (segs.length === 1) initReader(segs[0]);
-    else renderMessage(t("err.badUrl"), [t("err.expected"), el("code", {}, "/<book>"), " — ", el("a", { href: "/?shelf" }, t("err.toLibrary"))]);
+    else renderMessage(t("err.badUrl"), [t("err.expected"), "<book>", " — ", el("a", { class: "linklike", href: "/?shelf" }, t("err.toLibrary"))]);
   };
   // Enrolling is the device-setup moment, so it is the one time the install
   // guide offers itself: iOS has no install-prompt API, and a guide shown
@@ -492,23 +545,11 @@ function renderKeyGate(retry, failed = false) {
 }
 
 function renderMessage(title, children = []) {
-  $("#msgTitle").replaceChildren(title);
+  $("#msgTitle").textContent = title;
+  $("#msgTitle").hidden = !title;
   // filter, because replaceChildren stringifies a bare null into "null"
   $("#msgBody").replaceChildren(...[children].flat().filter((c) => c != null));
   showScreen("msgScreen");
-}
-
-// The wordmark: .brand carries the app icon as a ::before (see app.css). It
-// goes on the title passed IN rather than on renderMessage's own h1, because
-// the same h1 also carries "chapter loading", "not found" and "offline" —
-// headings that should not be branded.
-//
-// A declaration, not a const: the route dispatch at the top of this file runs
-// during evaluation and reaches renderLibrary before this point, so an arrow
-// bound to a const is still in its temporal dead zone when the first call
-// lands.
-function brand() {
-  return el("span", { class: "brand" }, "dogear");
 }
 
 // ---------- library ----------
@@ -524,8 +565,6 @@ function getUid() {
 async function renderLibrary() {
   document.title = "dogear";
   let uid = getUid();
-  // fire-and-forget: no settings UI here, so a late server-wins repaint is
-  // purely cosmetic (paper color / theme vars on the library chrome)
   if (uid) resolveSettings(uid);
   // The last shelf this device saw paints NOW — device-first, the same rule
   // positions and settings follow — and the capped fetch below can only
@@ -536,7 +575,7 @@ async function renderLibrary() {
   try { cached = JSON.parse(localStorage.getItem("dogear_books")); } catch { /* ignore */ }
   const haveCached = Array.isArray(cached);
   if (haveCached) paintShelf(cached, { uid, stale: false });
-  else renderMessage(brand(), t("lib.loading"));
+  else renderMessage("", t("lib.loading"));
   // The fetch below can take seconds: by then the reader may have opened the
   // upload screen, and a late repaint would hide a running upload.
   const leftShelf = () => haveCached && $("#shelfScreen").hidden;
@@ -563,12 +602,12 @@ async function renderLibrary() {
       localStorage.setItem("dogear_books", JSON.stringify(books));
       // seed the slug → id map from the shelf, so opening a book for the
       // first time on an underground train still knows where to look
-      for (const b of books) if (b.id) localStorage.setItem(`dogear_book_${b.slug}`, b.id);
+      for (const b of books) localStorage.setItem(`dogear_book_${b.slug}`, b.id);
     } catch { /* full */ }
   } catch (err) {
     // offline, capped, or a dead API: the painted cache stands, marked
     if (!haveCached) {
-      return renderMessage(brand(), [
+      return renderMessage("", [
         t("lib.loadFail", err.message),
         el("button", { class: "linklike", onclick: renderLibrary }, t("lib.retry")),
       ]);
@@ -617,11 +656,16 @@ const knownBooks = () => {
 function renderUpBooks() {
   const books = knownBooks();
   $("#upBooks").replaceChildren(...books.map((b) => {
-    const btn = el("button", { class: "linklike" }, t("up.delete"));
+    const btn = el("button", { class: "quiet" }, t("up.delete"));
     let armed = 0;
     btn.onclick = async () => {
       if (!armed) {
-        armed = setTimeout(() => { armed = 0; btn.textContent = t("up.delete"); }, 4000);
+        armed = setTimeout(() => {
+          armed = 0;
+          btn.classList.remove("armed");
+          btn.textContent = t("up.delete");
+        }, 4000);
+        btn.classList.add("armed");
         btn.textContent = t("up.confirmDelete");
         return;
       }
@@ -636,15 +680,19 @@ function renderUpBooks() {
       }
       renderUpBooks();
     };
-    const coverBtn = el("button", { class: "linklike", onclick: () => pickCover(b, coverBtn) }, t("up.cover"));
-    return el("li", {}, el("span", {}, `${b.title}　`), el("span", { class: "muted" }, t("up.chapters", b.chapters)),
-      " ", coverBtn, " · ", btn);
+    const cover = coverInto(el("div"), b);
+    const coverBtn = el("button", { class: "quiet", onclick: () => pickCover(b, coverBtn, cover) }, t("up.cover"));
+    return el("li", {}, cover,
+      el("div", {},
+        el("span", { class: "book-title", title: b.title }, b.title),
+        el("span", { class: "book-meta" }, t("lib.meta", b.chapters, b.totalChars))),
+      el("div", { class: "up-actions" }, coverBtn, btn));
   }));
 }
 
 // A published book gets a new cover without uploading its chapters again: from
 // an image, or from the cover inside an EPUB.
-function pickCover(b, btn) {
+function pickCover(b, btn, cover) {
   const input = el("input", { type: "file", accept: "image/*,.epub,application/epub+zip" });
   input.onchange = async () => {
     const file = input.files[0];
@@ -654,6 +702,7 @@ function pickCover(b, btn) {
     $("#upMsg").classList.remove("updone");
     try {
       await uploadCover(b.id, /\.epub$/i.test(file.name) ? (await readBook(file)).cover : file);
+      coverInto(cover, b);
       $("#upMsg").textContent = t("up.coverDone", b.title);
     } catch (err) {
       $("#upMsg").textContent = t("up.coverFail", err.message);
@@ -921,25 +970,30 @@ function paintShelf(books, opts) {
   // 續讀: the device's open book leads — the same book bare "/" resumes
   const heroBook = books.find((b) => b.slug === lastBook()) ?? null;
   paintHero(heroBook);
-  $("#bookList").replaceChildren(...books.filter((b) => b !== heroBook).map(shelfRow));
+  const otherBooks = books.filter((b) => b !== heroBook);
+  $("#shelfCollection").hidden = Boolean(heroBook && !otherBooks.length);
+  $("#bookList").replaceChildren(...otherBooks.map(shelfRow));
   $("#uidCode").textContent = opts.uid ?? "—";
-  $("#installWrap").hidden = isStandalone();
+  $("#installBtn").hidden = isStandalone();
   applyWakeLock(); // leaving the reader releases the screen hold
+}
+
+// one line under a title: where you are, or how long the book is before you start
+function shelfMeta({ progress, chapters, totalChars }) {
+  if (!progress) return t("lib.meta", chapters, totalChars);
+  return `${t("lib.chapterN", progress.chapter + 1)} · ${Math.round(progress.pct * 10) / 10}%`;
 }
 
 function paintHero(b) {
   const row = $("#heroRow");
   row.hidden = !b;
   if (!b) return;
-  row.dataset.slug = b.slug;
   $("#heroLink").href = `/${encodeURIComponent(b.slug)}`;
-  coverInto($("#heroCover"), b, false);
+  coverInto($("#heroCover"), b, "eager");
   $("#heroTitle").textContent = b.title;
-  $("#heroWhere").textContent =
-    b.progress ? t("lib.chapterN", b.progress.chapter + 1) : t("lib.notStarted");
-  const pct = b.progress ? Math.round(b.progress.pct) : 0;
-  $("#heroFill").style.width = `${pct}%`;
-  $("#heroPct").textContent = `${pct}%`;
+  $("#heroTitle").title = b.title;
+  $("#heroMeta").textContent = shelfMeta(b);
+  $("#heroFill").style.width = `${b.progress?.pct ?? 0}%`;
   const dl = $("#heroOffline");
   dl.hidden = !("caches" in window);
   dl.onclick = () => toggleShelfOffline(dl, b);
@@ -956,53 +1010,46 @@ function clothTone(id) {
   return h;
 }
 
-function coverInto(node, b, withTab) {
-  const id = b.id ?? b.slug;
+function coverInto(node, b, loading = "lazy") {
+  const { id } = b;
   let changed = null; // when this device last set the cover (uploadCover)
   try { changed = localStorage.getItem(`dogear_cover_${id}`); } catch { /* private mode */ }
   node.className = `cover cloth-${clothTone(id)}`;
-  // filter, because replaceChildren stringifies a bare null into "null"
-  node.replaceChildren(...[
-    // the 題簽 carries the title and, when the book has one, the author in
-    // smaller 落款 characters on their own column
-    el("span", { class: "slip" }, b.title,
-      b.author ? el("span", { class: "slip-author" }, b.author) : null),
-    withTab && b.progress ? el("span", { class: "tab" }) : null,
-    el("img", {
-      class: "coverimg", alt: "", loading: "lazy",
-      src: assetUrl(id, "cover.jpg") + (changed ? `?v=${changed}` : ""),
-      onerror: (e) => e.target.remove(),
-    }),
-  ].filter(Boolean));
+  node.setAttribute("aria-hidden", "true");
+  const slip = el("span", { class: "slip" }, el("span", {}, b.title),
+    b.author ? el("span", { class: "slip-author" }, b.author) : null);
+  node.replaceChildren(slip, el("img", {
+    class: "coverimg", alt: "", loading,
+    onload: () => { slip.hidden = true; },
+    onerror: (e) => e.target.remove(),
+    src: assetUrl(id, "cover.jpg") + (changed ? `?v=${changed}` : ""),
+  }));
   return node;
 }
 
 function shelfRow(b) {
-  const pct = b.progress ? Math.round(b.progress.pct) : null;
-  // the ⇣ is a sibling of the card, not a child: a <button> inside an <a>
-  // is invalid HTML, and tapping it would open the book
-  return el("div", { class: "book-row", "data-slug": b.slug },
+  // The save button is a sibling so it does not open the book when tapped.
+  return el("div", { class: "book-row" },
     el("a", { class: "book-card", href: `/${encodeURIComponent(b.slug)}` },
-      coverInto(el("div"), b, true),
-      el("div", { class: "grid-meta" },
-        t("lib.meta", b.chapters, b.totalChars), " · ",
-        pct === null ? t("lib.notStarted") : el("span", { class: "acc" }, t("lib.readPct", pct)))),
+      coverInto(el("div"), b),
+      el("span", { class: "book-title", title: b.title }, b.title),
+      el("span", { class: "book-meta" }, shelfMeta(b))),
     "caches" in window ? shelfOfflineBtn(b) : null);
 }
 
-// ---------- the ⇣ on a book card ----------
+// ---------- the save-offline button on a book card ----------
 
-// The ring lights when the book was explicitly saved AND this device actually
+// It lights when the book was explicitly saved AND this device actually
 // holds chapters — the flag alone would claim "saved" over an empty cache
 // (say, a fill that failed offline), and held-but-implicit is just the
 // reader's safety net, not something the user asked for. A tap on an unlit
-// ring saves the full window; on a lit one, removes the book. Same rule as
-// the reader's ⇣.
+// one saves the full window; on a lit one, removes the book. Same rule as
+// the reader's own button.
 function shelfOfflineBtn(book) {
   const btn = el("button", {
-    class: "iconbtn shelf-offline",
+    class: "shelf-offline",
     onclick: () => toggleShelfOffline(btn, book),
-  }, "⇣");
+  });
   paintShelfOffline(btn, book);
   return btn;
 }
@@ -1011,7 +1058,7 @@ function shelfOfflineBtn(book) {
 // wherever the server says this reader is: what you want on the way into the
 // tunnel is the chapters you are about to read, not chapter one.
 async function toggleShelfOffline(btn, book) {
-  const id = book.id ?? book.slug;
+  const { id } = book;
   if (btn.classList.contains("busy")) return;
   if (offlineExplicit(id) && await cachedChapters(id) > 0) {
     setOffline(id, false);
@@ -1037,10 +1084,13 @@ async function toggleShelfOffline(btn, book) {
 }
 
 async function paintShelfOffline(btn, book) {
-  const id = book.id ?? book.slug;
+  const { id } = book;
+  btn.setAttribute("aria-label", `${t("lib.offlineSave")}: ${book.title}`);
   const n = await cachedChapters(id);
   const saved = offlineExplicit(id) && n > 0;
+  btn.replaceChildren(icon(saved ? "saved" : "download"));
   btn.classList.toggle("active", saved);
+  btn.setAttribute("aria-pressed", String(saved));
   btn.title = saved ? t("lib.offlineSaved", n) : t("lib.offlineSave");
 }
 
@@ -1081,11 +1131,9 @@ function posKey() {
   return `dogear_pos_${state.id}_${state.uid}`;
 }
 
-// slug (from the URL) → the id the book is stored under. Books published
-// before ids existed have id === their original slug, which is also the
-// fallback here: it is what makes an offline first open, a server that has
-// not been reindexed, and a stale link all degrade to "try the obvious key"
-// instead of an error page.
+// slug (from the URL) → the id the book is stored under. With no answer and
+// nothing remembered, the slug stands in: no manifest loads under it, so the
+// open ends on the "offline" or "not found" page.
 async function resolveBookId(slug, mustAnswer = false) {
   try {
     // capped: the fallback below is a pure guess the device can make on its
@@ -1207,11 +1255,11 @@ async function initReader(slug) {
       return renderKeyGate(() => initReader(slug), !!getKey());
     }
     // distinguish "no such book" from "offline and never cached" — the
-    // latter needs the ⇣ toggle enabled while online, not a different URL
+    // latter needs the offline toggle enabled while online, not a different URL
     if (navigator.onLine === false)
       return renderMessage(t("err.offlineTitle"), [
         t("err.offlineBody", slug),
-        el("code", {}, "⇣"), t("err.offlineBodyTail"),
+        icon("download"), t("err.offlineBodyTail"),
         el("button", { class: "linklike", onclick: () => location.reload() }, t("lib.retry")),
       ]);
     // a resumed slug the server disowns (deleted, renamed away) must not
@@ -1221,7 +1269,7 @@ async function initReader(slug) {
     } catch { /* private mode */ }
     return renderMessage(t("err.notFoundTitle"), [
       t("err.notFoundBody", slug),
-      el("a", { href: "/?shelf" }, t("err.backToLibrary")),
+      el("a", { class: "linklike", href: "/?shelf" }, t("err.backToLibrary")),
     ]);
   }
   state.manifest = manifest;
@@ -1369,14 +1417,10 @@ const chapterTitle = (i) => state.manifest.chapters[i]?.title ?? t("lib.chapterN
 // A pill offering one jump. Arriving there IS this device moving, so it takes a
 // fresh timestamp through savePos — the row keeps meaning "last place anyone read".
 function showJumpPill(text, action, pos) {
-  const note = el("div", { class: "jumpnote" },
-    el("span", { class: "jumpnote-text" }, text),
-    el("button", {
-      class: "linklike",
-      onclick: () => { note.remove(); openChapter(pos.chapter, pos.offset).then(() => flush()); },
-    }, action),
-    el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => note.remove() }, "✕"));
-  document.body.append(note);
+  const note = showNote(text, el("button", {
+    class: "linklike",
+    onclick: () => { note.remove(); openChapter(pos.chapter, pos.offset).then(() => flush()); },
+  }, action));
 }
 
 function showJumpNotice(back) {
@@ -1455,16 +1499,16 @@ function buildReaderShell() {
       el("div", { class: "titles" },
         el("div", { class: "btitle" }, m.title),
         el("div", { class: "ctitle", id: "ctitle" }, "")),
-      el("button", { id: "audioBtn", class: "iconbtn", title: t("ui.listen"), onclick: toggleAudio }, "🔊"),
-      el("button", { id: "offlineBtn", class: "iconbtn" + (offlineExplicit() ? " active" : ""), title: t("ui.offlineCache"), onclick: toggleOffline }, "⇣"),
+      el("button", { id: "audioBtn", class: "iconbtn", title: t("ui.listen"), onclick: toggleAudio }, icon("listen")),
+      el("button", { id: "offlineBtn", class: "iconbtn" + (offlineExplicit() ? " active" : ""), title: t("ui.offlineCache"), onclick: toggleOffline }, icon("download")),
       "wakeLock" in navigator
-        ? el("button", { id: "wakeBtn", class: "iconbtn" + (wakeOn() ? " active" : ""), title: t("ui.wake"), onclick: toggleWake }, "☀")
+        ? el("button", { id: "wakeBtn", class: "iconbtn" + (wakeOn() ? " active" : ""), title: t("ui.wake"), onclick: toggleWake }, icon("sun"))
         : null,
       el("button", { id: "settingsBtn", class: "iconbtn", title: t("ui.settings"), onclick: toggleSettings }, "Aa"),
       // the two lists of places in the book sit side by side, at the right edge,
       // and their panels open on that edge too
-      el("button", { id: "tocBtn", class: "iconbtn", title: t("ui.contents"), onclick: toggleToc }, "☰"),
-      el("button", { id: "marksBtn", class: "iconbtn", title: t("ui.marks"), onclick: toggleMarks }, "🔖")),
+      el("button", { id: "tocBtn", class: "iconbtn", title: t("ui.contents"), onclick: toggleToc }, icon("list")),
+      el("button", { id: "marksBtn", class: "iconbtn", title: t("ui.marks"), onclick: toggleMarks }, icon("bookmark"))),
     el("main", { id: "content" }),
     // previous on the left, next on the right, as in any left-to-right UI
     el("footer", { class: "botnav" },
@@ -2075,8 +2119,8 @@ async function resolveSettings(uid) {
   const hasLocal = ["dogear_bg", "dogear_leading"].some((k) => localStorage.getItem(k) !== null);
   if (hasLocal && (!remote || localTs > remote.updatedAt)) {
     // local newer, or the server has no row yet and this device has explicit
-    // values — push up. Legacy devices (settings pre-date the sync feature,
-    // no ts) claim now as their baseline.
+    // values — push up. adoptKey zeroes the timestamp for a new identity; if
+    // that identity has no row, these settings become its first, dated now.
     if (!localTs) {
       try { localStorage.setItem("dogear_settings_ts", String(Date.now())); } catch { /* ok */ }
     }
@@ -2178,9 +2222,7 @@ function toggleHelp() {
   if ($("#kbdHelp")) return void $("#kbdHelp").remove();
   closePanels();
   document.body.append(el("div", { id: "kbdHelp", role: "dialog" },
-    el("div", { class: "toc-head" },
-      el("strong", {}, t("kbd.title")),
-      el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => $("#kbdHelp").remove() }, "✕")),
+    panelHead(t("kbd.title"), toggleHelp),
     ...SHORTCUTS.map((s) => el("div", { class: "kbd-row" },
       el("span", {}, t(s.label)),
       el("span", {}, ...s.show.map((k) => el("kbd", {}, k)))))));
@@ -2253,12 +2295,8 @@ function onTap(e) {
 }
 
 // The screen is a 3×3 grid. The centre cell shows/hides the bars, the cell
-// under it goes back a page, and every other cell goes forward — going back is
-// rare, so it gets the small target. The hint showTapZones draws uses the same
-// geometry in CSS (#tapzones .tz-*); change both together.
-function tapZone(x, y) {
-  const col = Math.min(2, Math.floor(x * 3));
-  const row = Math.min(2, Math.floor(y * 3));
+// under it goes back a page, and every other cell goes forward.
+function tapZone(col, row) {
   if (col === 1 && row === 1) return "menu";
   if (col === 1 && row === 2) return "prev";
   return "next";
@@ -2282,31 +2320,33 @@ function handleTap(cx, cy, target, touch = false) {
     if (touch) getSelection().removeAllRanges();
     return;
   }
-  const zone = tapZone(cx / innerWidth, cy / innerHeight);
+  const { clientWidth, clientHeight } = document.documentElement;
+  const zone = tapZone(Math.min(2, Math.floor(cx / clientWidth * 3)),
+    Math.min(2, Math.floor(cy / clientHeight * 3)));
   if (zone === "menu") document.documentElement.toggleAttribute("data-bars");
   else pageScroll(zone === "next" ? 1 : -1);
 }
 
-// On a touch screen, show where the tap zones are for a moment when a book
-// opens (and drop the hint at the first touch). A pointer:coarse device has no
-// hover to discover them with, and nothing on the page says the screen is
-// divided at all.
+// The same zones handle touch and mouse input, so both get the hint on open.
 function showTapZones() {
-  if (!matchMedia("(pointer: coarse)").matches) return;
   $("#tapzones")?.remove();
-  const zone = (cls, key) => el("div", { class: `tz ${cls}` }, el("span", {}, t(key)));
-  // "next" is every cell but two, so one green wash with the label repeated
-  const box = el("div", { id: "tapzones", "aria-hidden": "true" },
-    el("div", { class: "tz tz-next" }),
-    zone("tz-top", "zones.next"), zone("tz-left", "zones.next"), zone("tz-right", "zones.next"),
-    zone("tz-prev", "zones.prev"), zone("tz-menu", "zones.menu"));
+  const box = el("div", { id: "tapzones", "aria-hidden": "true" });
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const zone = tapZone(col, row);
+      box.append(el("div", { class: `tz tz-${zone}` },
+        row === 1 || col === 1 ? el("span", {}, t(`zones.${zone}`)) : null));
+    }
+  }
   document.body.append(box);
-  const hide = () => {
+  const timer = setTimeout(hide, 2500);
+  addEventListener("pointerdown", hide, { capture: true, passive: true });
+  function hide() {
+    clearTimeout(timer);
+    removeEventListener("pointerdown", hide, true);
     box.classList.add("off");
     setTimeout(() => box.remove(), 400);
-  };
-  addEventListener("touchstart", hide, { capture: true, once: true, passive: true });
-  setTimeout(hide, 2500);
+  }
 }
 
 
@@ -2392,9 +2432,7 @@ function toggleToc() {
     },
   });
   toc.replaceChildren(
-    el("div", { class: "toc-head" },
-      el("strong", {}, t("ui.contents")),
-      el("button", { class: "iconbtn", onclick: () => (toc.hidden = true) }, "✕")),
+    panelHead(t("ui.contents"), toggleToc),
     el("div", { class: "toc-search" }, filter),
     el("div", { class: "toc-list" }, items),
   );
@@ -2478,11 +2516,9 @@ function renderMarks() {
   const panel = $("#marks");
   const marks = [...readMarks(state.id).marks].sort((a, b) => a.chapter - b.chapter || a.offset - b.offset);
   panel.replaceChildren(
-    el("div", { class: "toc-head" },
-      el("strong", {}, t("ui.marks")),
-      el("button", { class: "iconbtn", onclick: () => (panel.hidden = true) }, "✕")),
+    panelHead(t("ui.marks"), toggleMarks),
     el("div", { class: "toc-list" },
-      el("button", { class: "toc-item", onclick: addMark }, t("marks.add")),
+      el("button", { class: "toc-item mark-add", onclick: addMark }, t("marks.add")),
       marks.map((m) => el("div", { class: "mark-row" },
         el("button", {
           class: "toc-item",
@@ -2491,7 +2527,7 @@ function renderMarks() {
         el("button", {
           class: "iconbtn", title: t("marks.delete"),
           onclick: () => { editMarks((all) => all.filter((x) => x.id !== m.id)); renderMarks(); },
-        }, "✕")))));
+        }, icon("close"))))));
 }
 
 function toggleMarks() {

@@ -41,12 +41,11 @@ let packOk = false; // the voice pack is complete in the cache (pickEngine)
 const useWasm = () => wasmOn;
 // 預設語音引擎 (owner, 2026-08-28): "offline" (the default) or "online"; the
 // other one is the fallback. Per-device, like 每頁行數 — the pack is on THIS
-// device and so is the signal. The old force-online debug flag "stream"
-// reads as "online" so a phone that set it keeps its choice.
+// device and so is the signal.
 export function ttsPref() {
   let v = null;
   try { v = localStorage.getItem("dogear_tts"); } catch { /* private mode */ }
-  return v === "online" || v === "stream" ? "online" : "offline";
+  return v === "online" ? "online" : "offline";
 }
 // Re-run whenever the pack may have changed (module load, pill re-download,
 // session close) — but never under a live session: useWasm() is consulted
@@ -137,10 +136,7 @@ function noticePack(force = false) {
   // the offer would come back every time — say why instead of offering it.
   if (!("caches" in window)) {
     packNoticed = true;
-    const note = el("div", { class: "jumpnote" },
-      el("span", { class: "jumpnote-text" }, t("player.packInsecure")),
-      el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => note.remove() }, "✕"));
-    document.body.append(note);
+    const note = showNote(t("player.packInsecure"));
     setTimeout(() => note.remove(), 12_000);
     return;
   }
@@ -157,13 +153,10 @@ function noticePack(force = false) {
     packNoticed = true;
     if (force) $("#packGoBtn")?.closest(".jumpnote")?.remove();
     const goKey = stale ? "player.packGo" : "player.packGet";
-    const label = el("span", { class: "jumpnote-text" },
-      t(stale ? "player.packStale" : "player.packOffer"));
     const go = el("button", { class: "linklike", id: "packGoBtn", onclick: download },
       t(goKey, Math.round(missing / 1048576)));
-    const note = el("div", { class: "jumpnote" }, label, go,
-      el("button", { class: "iconbtn", title: t("ui.close"), onclick: () => note.remove() }, "✕"));
-    document.body.append(note);
+    const note = showNote(t(stale ? "player.packStale" : "player.packOffer"), go);
+    const label = $(".jumpnote-text", note);
     setTimeout(() => { if (!go.disabled) note.remove(); }, 12_000); // not while a download runs
     async function download() {
       go.disabled = true;
@@ -344,7 +337,7 @@ function cycleSleep() {
 function paintSleep() {
   const btn = $("#sleepBtn");
   if (!btn) return;
-  btn.textContent = sleepMin ? `${sleepMin}′` : "☾";
+  btn.replaceChildren(sleepMin ? `${sleepMin}′` : icon("moon"));
   btn.title = sleepMin ? t("player.sleepOn", sleepMin) : t("player.sleep");
   btn.classList.toggle("active", !!sleepMin);
 }
@@ -1273,14 +1266,14 @@ function buildPlayerBar() {
   $("#playerbar")?.remove();
   document.body.append(
     el("div", { id: "playerbar", class: "playerbar" },
-      el("button", { class: "iconbtn", id: "ppBtn", title: t("player.playPause"), onclick: playerPlayPause }, "⏸"),
-      el("button", { class: "iconbtn", id: "backBtn", title: t("player.back"), onclick: () => skipParagraph(-1) }, "⏮"),
-      el("button", { class: "iconbtn", id: "fwdBtn", title: t("player.forward"), onclick: () => skipParagraph(1) }, "⏭"),
+      el("button", { class: "iconbtn", id: "ppBtn", title: t("player.playPause"), onclick: playerPlayPause }),
+      el("button", { class: "iconbtn", id: "backBtn", title: t("player.back"), onclick: () => skipParagraph(-1) }, icon("back")),
+      el("button", { class: "iconbtn", id: "fwdBtn", title: t("player.forward"), onclick: () => skipParagraph(1) }, icon("forward")),
       el("button", { class: "iconbtn ratebtn", id: "rateBtn", title: t("player.rate", ttsRate()), onclick: cycleRate }, `${ttsRate()}×`),
-      el("button", { class: "iconbtn ratebtn", id: "sleepBtn", onclick: cycleSleep }, "☾"),
+      el("button", { class: "iconbtn ratebtn", id: "sleepBtn", onclick: cycleSleep }),
       el("button", { class: "iconbtn engbtn", id: "engBtn", onclick: toggleTtsPref }, ""),
       el("div", { class: "player-status", id: "playerStatus" }, ""),
-      el("button", { class: "iconbtn", title: t("player.stop"), onclick: closePlayer }, "✕")),
+      el("button", { class: "iconbtn", title: t("player.stop"), onclick: closePlayer }, icon("close"))),
   );
   paintSleep();
   updatePlayerBar();
@@ -1299,7 +1292,7 @@ function flashStatus(msg) {
 
 function updatePlayerBar() {
   if (!$("#playerbar")) return;
-  $("#ppBtn").textContent = player.playing ? "⏸" : "▶";
+  $("#ppBtn").replaceChildren(icon(player.playing ? "pause" : "play"));
   let label = "";
   if (player.status === "loading") label = t("player.generating");
   else if (player.status === "error") label = t("player.error");

@@ -6,7 +6,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="color-scheme" content="light dark">
   <title>dogear</title>
   <!-- PWA: black-translucent + safe-area padding in the CSS lets the text use
        the whole screen in the installed app -->
@@ -15,8 +14,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="dogear">
-  <meta name="theme-color" content="#f6efdc" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#17181c" media="(prefers-color-scheme: dark)">
+  <!-- applySettings keeps this on the paper colour in use -->
+  <meta name="theme-color" content="#e0cb97">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="icon" type="image/png" href="/icons/favicon-48.png">
   <link rel="stylesheet" href="/fonts/wenkai/wenkai.css">
@@ -30,61 +29,60 @@
 
     <!-- the locked door (renderKeyGate) -->
     <section id="gateScreen" class="library" hidden>
-      <h1><span class="brand">dogear</span></h1>
-      <p id="gateLead" class="muted" data-i18n="auth.need">这是私人书房，输入访问密码才能开书。</p>
+      <header class="masthead"><h1 class="brand">dogear</h1></header>
+      <p id="gateLead" data-i18n="auth.need">这是私人书房，输入访问密码才能开书。</p>
       <form id="keyForm">
         <input id="keyInput" type="password" autocomplete="off">
-        <button id="keySubmit" class="linklike" type="submit" data-i18n="auth.submit">开门</button>
+        <button id="keySubmit" class="btn" type="submit" data-i18n="auth.submit">开门</button>
       </form>
-      <p id="keyMsg" class="muted small"></p>
+      <p id="keyMsg" class="small"></p>
       <p class="muted small" data-i18n="auth.hint">访问密码就是部署时设置的 READER_KEY，每台设备输入一次。</p>
     </section>
 
-    <!-- 書架 (renderLibrary / paintShelf): 書衣 covers with a 續讀 hero -->
+    <!-- 书架 (renderLibrary / paintShelf) -->
     <section id="shelfScreen" class="library" hidden>
-      <h1><span class="brand">dogear</span></h1>
+      <header class="masthead">
+        <h1 class="brand">dogear</h1>
+        <button id="uploadBtn" class="quiet" data-i18n="up.open">管理书籍</button>
+      </header>
       <p id="staleNote" class="muted small" hidden>
         <span data-i18n="lib.offlineList">离线 — 显示上次看到的书目。 </span>
         <button id="staleRetry" class="linklike" data-i18n="lib.retry">重试</button>
       </p>
-      <!-- 續讀: the book this device has open (dogear_last_book), same rule "/"
-           resumes by. The ⇣ is a sibling of the link, same as every row. -->
-      <div id="heroRow" class="book-row hero" hidden>
-        <a id="heroLink" class="book-card hero-card">
+      <!-- 续读: the book this device has open (dogear_last_book), same rule "/"
+           resumes by. The save button is a sibling of the link, same as every row. -->
+      <div id="heroRow" class="hero" hidden>
+        <a id="heroLink" class="book-card">
           <div id="heroCover" class="cover"></div>
           <div class="hero-info">
-            <span class="hero-tag" data-i18n="lib.continue">续读</span>
-            <span class="hero-title" id="heroTitle"></span>
-            <span class="hero-where" id="heroWhere"></span>
-            <span class="thread">
-              <span class="bar"><span class="fill" id="heroFill"></span></span>
-              <span class="pct" id="heroPct"></span>
-            </span>
+            <span class="hero-tag book-meta" data-i18n="lib.continue">续读</span>
+            <span class="book-title" id="heroTitle"></span>
+            <span id="heroMeta" class="book-meta"></span>
+            <span class="bar" aria-hidden="true"><span id="heroFill"></span></span>
           </div>
         </a>
-        <button id="heroOffline" class="iconbtn shelf-offline">⇣</button>
+        <button id="heroOffline" class="shelf-offline"></button>
       </div>
-      <div id="bookList" class="cover-grid"></div>
-      <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点页脚的“管理书籍”添加。</p>
-      <p class="muted small">
-        <span data-i18n="lib.readingAs">当前身份 </span><code id="uidCode">—</code>
-        <button id="changeKeyBtn" class="linklike" data-i18n="lib.change">更换密码</button>
-        <br>
-        <span data-i18n="lib.bookmarkHint">进度、书签和设置保存在 WebDAV 上，所有设备自动同步。</span>
-      </p>
-      <p class="muted small">
-        <button id="uploadBtn" class="linklike" data-i18n="up.open">管理书籍</button> ·
-        <button id="refreshBtn" class="linklike" data-i18n="lib.refresh" data-i18n-title="lib.refreshTitle">刷新</button> ·
-        <button id="langBtn" class="linklike" data-i18n="lib.langSwitch" data-i18n-title="lib.langTitle">English</button>
-        <span id="installWrap"> ·
-          <button id="installBtn" class="linklike" data-i18n="lib.installHint">加入主屏幕</button>
-        </span>
-      </p>
+      <div id="shelfCollection">
+        <h2 class="label" data-i18n="ui.library">书架</h2>
+        <div id="bookList" class="cover-grid"></div>
+        <p id="emptyNote" class="muted" hidden data-i18n="lib.empty">书架还是空的 — 点右上角的“管理书籍”添加。</p>
+      </div>
+      <footer class="shelf-footer">
+        <div class="shelf-actions">
+          <button id="refreshBtn" class="quiet" data-i18n="lib.refresh" data-i18n-title="lib.refreshTitle">刷新</button>
+          <button id="langBtn" class="quiet" data-i18n="lib.langSwitch" data-i18n-title="lib.langTitle">English</button>
+          <button id="installBtn" class="quiet" data-i18n="lib.installHint">加入主屏幕</button>
+          <button id="changeKeyBtn" class="quiet" data-i18n="lib.change">更换密码</button>
+        </div>
+        <p><span data-i18n="lib.readingAs">当前身份 </span><span id="uidCode">—</span></p>
+        <p data-i18n="lib.bookmarkHint">进度、书签和设置保存在 WebDAV 上，所有设备自动同步。</p>
+      </footer>
     </section>
 
     <!-- the install guide (renderInstallGuide) -->
     <section id="guideScreen" class="library" hidden>
-      <h1><span class="brand">dogear</span></h1>
+      <header class="masthead"><h1 class="brand">dogear</h1></header>
       <h2 data-i18n="guide.h">加入主屏幕</h2>
       <p class="muted" data-i18n="guide.why">安装成 App 之后全屏打开，离线阅读也更可靠。</p>
       <ol id="guideIos" class="guide-steps">
@@ -97,39 +95,45 @@
         <li data-i18n="guide.other2">选“安装应用程序”或“加入主屏幕”。</li>
         <li data-i18n="guide.done">之后就从主屏幕打开 dogear。</li>
       </ol>
-      <p><button id="guideContinue" class="linklike" data-i18n="guide.continue">先继续阅读</button></p>
+      <button id="guideContinue" class="btn" data-i18n="guide.continue">先继续阅读</button>
     </section>
 
     <!-- upload a book (openUpload): parsed in the browser, uploaded chapter by chapter -->
     <section id="uploadScreen" class="library" hidden>
-      <h1><span class="brand">dogear</span></h1>
-      <h2 data-i18n="up.h">管理书籍</h2>
+      <header class="masthead">
+        <h1 class="brand">dogear</h1>
+        <button id="upBack" class="quiet" data-i18n="up.back">回到书架</button>
+      </header>
+      <h2 data-i18n="up.add">添加书籍</h2>
       <p class="muted" data-i18n="up.pick">选择 TXT 或 EPUB 文件。解析在这台设备上完成，再逐章上传到 WebDAV。</p>
-      <p><input id="upFile" type="file" accept=".txt,.epub,text/plain,application/epub+zip"></p>
+      <input id="upFile" type="file" accept=".txt,.epub,text/plain,application/epub+zip">
+      <label for="upFile" class="btn" data-i18n="up.choose">选择文件</label>
       <div id="upForm" hidden>
-        <p><label><span data-i18n="up.titleLabel">书名</span> <input id="upTitle" type="text"></label></p>
-        <p><label><span data-i18n="up.authorLabel">作者</span> <input id="upAuthor" type="text"></label></p>
-        <p id="upSummary" class="muted"></p>
+        <label class="field"><span data-i18n="up.titleLabel">书名</span><input id="upTitle" type="text"></label>
+        <label class="field"><span data-i18n="up.authorLabel">作者</span><input id="upAuthor" type="text"></label>
         <div id="upReplaceRow" hidden>
-          <p><label><span data-i18n="up.replaceWith">替换</span> <select id="upReplace"></select></label></p>
+          <label class="field"><span data-i18n="up.replaceWith">替换</span><select id="upReplace"></select></label>
           <p class="muted small" data-i18n="up.replaceNote">新版本传完之后才会删除被替换的书；阅读进度和书签不会带到新版本。</p>
         </div>
-        <p><button id="upStart" class="linklike" data-i18n="up.start">开始上传</button></p>
+        <p id="upSummary" class="muted small"></p>
+        <button id="upStart" class="btn" data-i18n="up.start">开始上传</button>
       </div>
       <div id="upRun" hidden>
-        <p class="upwarn" data-i18n="up.warn">上传期间请不要关闭或离开此页，也不要让屏幕休眠。</p>
-        <span class="upbar"><span class="upfill" id="upFill"></span></span>
-        <p id="upStatus" class="muted"></p>
+        <p data-i18n="up.warn">上传期间请不要关闭或离开此页，也不要让屏幕休眠。</p>
+        <span class="bar"><span id="upFill"></span></span>
+        <p id="upStatus" class="muted small"></p>
       </div>
-      <p id="upMsg" class="muted"></p>
-      <h3 data-i18n="up.manage">书架上的书</h3>
-      <ul id="upBooks" class="upbooks"></ul>
-      <p><button id="upBack" class="linklike" data-i18n="up.back">回到书架</button></p>
+      <p id="upMsg" class="muted" role="status"></p>
+      <div class="up-manage">
+        <h2 class="label" data-i18n="up.manage">书架上的书</h2>
+        <ul id="upBooks" class="upbooks"></ul>
+      </div>
     </section>
 
     <!-- loading / not-found / bad-url (renderMessage) -->
     <section id="msgScreen" class="library" hidden>
-      <h1 id="msgTitle"></h1>
+      <header class="masthead"><h1 class="brand">dogear</h1></header>
+      <h2 id="msgTitle"></h2>
       <p id="msgBody" class="muted"></p>
     </section>
 

@@ -22,7 +22,7 @@
 // NOTE: fonts and icons are served cache-first out of this cache and their
 // URLs are unversioned — bump the shell version whenever any of them changes,
 // or installed devices keep the old asset forever.
-const SHELL = "dogear-shell-v81";
+const SHELL = "dogear-shell-v83";
 // The offline TTS engine's big binaries live in their own dogear-wasmtts cache
 // (the synth worker's), but every same-origin file the engine loads by URL
 // rides the shell: the worker script itself, the scripts it importScripts
