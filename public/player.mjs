@@ -253,7 +253,9 @@ export function visibleCatchup() {
   // foreground flip unless the reader paused on purpose (autoResumeOnVisible)
 }
 
-const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+// MP3 like the synthesized speech, so a browser that plays one plays the other
+// (some Linux builds cannot decode 8-bit WAV)
+const SILENCE = "data:audio/mpeg;base64,//MUxAAAAANIAAAAAExBTUU0LjIgKGFs//MUxAsAAANIAAAAAHBoYSAwKVVVVVVV//MUxBYAAANIAAAAAFVVVVVVVVVVVVVV//MUxCEAAANIAAAAAFVVVVVVVVVVVVVV//MUxCwAAANIAAAAAFVVVVVVVVVVVVVV//MUxDcAAANIAAAAAFVVVVVVVVVVVVVV//MUxEIAAANIAAAAAFVVVVVVVVVVVVVV";
 
 function unlockAudio(a) {
   a.src = SILENCE;
@@ -384,7 +386,10 @@ function makeAudio() {
     if (a.currentSrc.startsWith("data:")) return;
     advanceChunk(1);
   }));
+  // some browsers cannot decode the unlock silence, which says nothing about
+  // the narration still loading
   a.addEventListener("error", () => {
+    if (a.currentSrc.startsWith("data:")) return;
     if (a === player.audio) { player.playing = false; player.status = "error"; updatePlayerBar(); }
     else player.standbyKey = null;
   });
@@ -712,10 +717,13 @@ function ensureStreamEl() {
   });
   a.addEventListener("waiting", () => { player.status = "loading"; updatePlayerBar(); });
   a.addEventListener("timeupdate", onStreamTime);
-  // the unlock silence (data: URI) also ends — only a real stream ending
-  // means the whole book finished
+  // the unlock silence (data: URI) also ends, or fails to decode — only a real
+  // stream ending means the whole book finished
   a.addEventListener("ended", () => { if (!a.currentSrc.startsWith("data:")) closePlayer(); });
-  a.addEventListener("error", () => { player.playing = false; player.status = "error"; updatePlayerBar(); });
+  a.addEventListener("error", () => {
+    if (a.currentSrc.startsWith("data:")) return;
+    player.playing = false; player.status = "error"; updatePlayerBar();
+  });
   // WebKit engages ManagedMediaSource on elements in the document (audio
   // without [controls] renders nothing, so this has no layout effect)
   document.body.append(a);
