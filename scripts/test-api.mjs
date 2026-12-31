@@ -210,24 +210,27 @@ try {
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       if (String(url).startsWith(env.DAV_URL)) return realFetch(url, init);
-      calls.push(new URL(url).hostname);
+      calls.push(new URL(url).hostname + (new URL(url).searchParams.get("voice") ?? ""));
       if (!String(url).startsWith("https://tts.test/")) throw new Error("edge is not reachable from here");
       if (status !== 200) return new Response(null, { status });
       assert.equal(init.body, "第二章，继续");
       assert.equal(init.headers["CF-Access-Client-Secret"], "s");
       return new Response("mp3", { headers: { "x-sentences": String.raw`[[0, "\u7b2c\u4e8c\u7ae0\uff0c\u7ee7\u7eed"]]` } });
     };
-    const speak = () => worker.fetch(new Request(`http://t/api/tts/${id}/${encodeURIComponent(file)}/0`, {
+    const speak = (voice) => worker.fetch(new Request(`http://t/api/tts/${id}/${encodeURIComponent(file)}/0?voice=${voice}`, {
       headers: { "x-reader-key": env.READER_KEY },
     }), { ...env, TTS_URL: "https://tts.test/", TTS_CLIENT_ID: "i", TTS_CLIENT_SECRET: "s" }, {});
     try {
-      const spoken = await speak();
+      const spoken = await speak("lin");
       assert.equal(await spoken.text(), "mp3");
       assert.equal(spoken.headers.get("x-tts-marks"), "[[0,0]]");
-      assert.deepEqual(calls.splice(0), ["tts.test"]);
+      assert.deepEqual(calls.splice(0), ["tts.testlin"]);
       status = 403;
-      assert.equal((await speak()).status, 502);
-      assert.deepEqual(calls, ["tts.test", "speech.platform.bing.com"]);
+      assert.equal((await speak("tw")).status, 502);
+      assert.deepEqual(calls.splice(0), ["tts.testtw", "speech.platform.bing.com"]);
+      await speak("yunxi");
+      assert.deepEqual(calls.splice(0), ["speech.platform.bing.com"]);
+      assert.equal((await speak("nobody")).status, 400);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -242,7 +245,7 @@ try {
     parseSentenceBoundaries(
       'X-Timestamp:t\r\nContent-Type:application/json; charset=utf-8\r\nPath:audio.metadata\r\n\r\n' +
       '{"Metadata":[{"Type":"SentenceBoundary","Data":{"Offset":1000000,"Duration":25875000,"text":{"Text":"他推开门。","Length":5,"BoundaryType":"SentenceBoundary"}}},{"Type":"SessionEnd","Data":{"Offset":1}}]}'),
-    [{ t0: 100, t1: 2688, text: "他推开门。" }],
+    [{ t0: 100, text: "他推开门。" }],
   );
   assert.deepEqual(parseSentenceBoundaries("Path:audio.metadata\r\n\r\nnot json"), []);
   console.log("test-api ok");

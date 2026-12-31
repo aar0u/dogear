@@ -3,17 +3,14 @@
 // produce identical chunk boundaries, or the audio the worker synthesizes
 // and the char offsets the reader tracks drift apart.
 
-// Measured on edge-tts zh-TW-HsiaoChenNeural (劍來 ch.1, 248-char chunk →
-// 54.6 s): Mandarin speech averages ~4.5 chars/sec. Only a fallback for
-// playback→offset mapping — the player prefers proportional mapping over
-// the real audio.duration once metadata is loaded.
-export const CHARS_PER_SEC = 4.5;
-
 // Whole sentences are packed up to this many chars per chunk, ~20 s of audio:
 // a reading that starts anywhere waits for one whole chunk to be synthesized
 // (~5 s on our server, which also speaks at most 30 s per request). Chunk 0 is
 // always the heading line alone (chapter number + name announced by themselves).
 export const CHUNK_CHARS = 100;
+
+// The voices a reader can pick, the default first: ours, then Edge's.
+export const VOICES = ["tw", "lin", "xiaoxiao", "yunxi", "yunjian"];
 
 const ENDERS = "。！？；\n";
 const CLOSERS = "」』”’）)】";
@@ -34,7 +31,7 @@ function sentenceClose(text, e) {
 // the chunk in `text` (same offsets as the reader's p[data-off] paragraphs)
 // and text is the raw slice — clean it with ttsPrompt() before synthesis.
 export function chunkChapter(text) {
-  const headChunks = [];
+  const chunks = [];
   // the heading line (chapter number + name) is its own chunk
   const lead = text.match(/^\s*/)[0].length;
   let bodyStart = lead;
@@ -44,7 +41,7 @@ export function chunkChapter(text) {
     // absorb blank lines after the heading so the body starts at content
     let end = nl;
     while (end < text.length && !text[end].trim()) end++;
-    headChunks.push({ start: lead, end });
+    chunks.push({ start: lead, end });
     bodyStart = end;
   }
 
@@ -68,7 +65,6 @@ export function chunkChapter(text) {
     b - a <= CHUNK_CHARS ? [[a, b]] : subSplit(text, a, b),
   );
 
-  const chunks = headChunks;
   let cur = null;
   for (const [a, b] of spans) {
     if (!text.slice(a, b).trim()) {
@@ -182,11 +178,9 @@ export function skipTarget(text, off, d) {
 // Raw chunk slice → text sent to the model: collapse newlines and full-width
 // indent spaces (paragraph layout, not speech) into single spaces, then turn
 // the ones between Han characters into 「，」. A heading's 「第幾章 名字」 gap
-// marks a break the owner wants HEARD (2026-08-15), and the offline
-// frontend skips whitespace before tokenizing — a bare space was a pause
-// only the online voices happened to honor. A comma is the one break mark
-// every engine reads, and reads alike. Only between Han: a zh-en boundary
-// keeps its space, which is a word break, not a pause.
+// marks a break the owner wants HEARD (2026-08-15), and a comma is the one
+// break mark every engine reads, and reads alike. Only between Han: a zh-en
+// boundary keeps its space, which is a word break, not a pause.
 export function ttsPrompt(chunkText) {
   return chunkText.replace(new RegExp(NOTE_MARK, "g"), "").replace(/[\s　]+/g, " ").trim()
     .replace(/(?<=\p{Script=Han}) (?=\p{Script=Han})/gu, "，");
@@ -213,7 +207,7 @@ export function markTimeFor(marks, rel) {
   return at / 1000;
 }
 
-// The synthesizer reports the sentences it spoke as text (t0/t1 in ms), with
+// The synthesizer reports the sentences it spoke as text (t0 in ms), with
 // the chunk's quotes and line breaks stripped and the commas ttsPrompt adds.
 // Find each one's first char in the chunk's raw text: [[t0, offset in chunk]].
 // A char the raw text lacks (an added comma) is skipped; a char further than

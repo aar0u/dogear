@@ -11,7 +11,7 @@
 //   state/marks/<id>.json   {marks: [...], updated_at}
 //   state/settings.json     {data, updated_at}
 
-import { alignMarks, chunkChapter, ttsPrompt } from "../public/tts-core.mjs";
+import { alignMarks, chunkChapter, ttsPrompt, VOICES } from "../public/tts-core.mjs";
 import { edgeSynthesize } from "./edge-tts.js";
 import { makeDav } from "./dav.js";
 import { neuttsSynthesize } from "./neutts.js";
@@ -427,14 +427,19 @@ async function handleBookmarks(request, env, url) {
 
 // ---------- TTS ----------
 
-// Our own voice, or Edge's while the server is away. Browsers keep ours for a day,
-// so a new voice is heard everywhere by the next one, and never keep the stand-in.
-async function synthesize(text, env) {
+const EDGE_VOICES = { xiaoxiao: "zh-CN-XiaoxiaoNeural", yunxi: "zh-CN-YunxiNeural", yunjian: "zh-CN-YunjianNeural" };
+
+// The voice asked for, or Edge's while our server is away. Browsers keep it for a
+// day, so a voice cloned again is heard everywhere by the next one, and never keep
+// the stand-in.
+async function synthesize(text, voice, env) {
+  const cache = "private, max-age=86400";
+  if (EDGE_VOICES[voice]) return { ...await edgeSynthesize(text, EDGE_VOICES[voice]), cache };
   try {
-    return { ...await neuttsSynthesize(text, env), cache: "private, max-age=86400" };
+    return { ...await neuttsSynthesize(text, voice, env), cache };
   } catch (err) {
     console.error(`falling back to edge: ${err?.message ?? err}`);
-    return { ...await edgeSynthesize(text), cache: "no-store" };
+    return { ...await edgeSynthesize(text, EDGE_VOICES.xiaoxiao), cache: "no-store" };
   }
 }
 
@@ -447,6 +452,8 @@ async function handleTts(request, env, path) {
   const chunkIdx = Number(m[3]);
   if (!ID_RE.test(id) || !FILE_RE.test(file) || !file.endsWith(".txt") || file.includes(".."))
     return json({ error: "bad key" }, 400);
+  const voice = new URL(request.url).searchParams.get("voice");
+  if (!VOICES.includes(voice)) return json({ error: "bad voice" }, 400);
 
   const res = await makeDav(env).get(`books/${id}/${file}`);
   if (res.status === 404) return json({ error: "not found" }, 404);
@@ -456,7 +463,7 @@ async function handleTts(request, env, path) {
 
   let speech;
   try {
-    speech = await synthesize(ttsPrompt(chunk.text), env);
+    speech = await synthesize(ttsPrompt(chunk.text), voice, env);
   } catch (err) {
     console.error(`tts ${id}/${file}/${chunkIdx}: ${err?.message ?? err}`);
     return json({ error: "tts failed" }, 502);

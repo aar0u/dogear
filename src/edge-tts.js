@@ -91,7 +91,7 @@ function ssml(text, voice, lang) {
 }
 
 // The service reports each sentence it speaks as an audio.metadata text frame:
-// Offset/Duration in 100 ns ticks from the start of the audio.
+// Offset in 100 ns ticks from the start of the audio.
 export function parseSentenceBoundaries(frame) {
   const body = frame.slice(frame.indexOf("\r\n\r\n") + 4);
   let meta;
@@ -102,15 +102,14 @@ export function parseSentenceBoundaries(frame) {
     const d = m.Data ?? {};
     out.push({
       t0: Math.round(Number(d.Offset) / 1e4), // ms
-      t1: Math.round((Number(d.Offset) + Number(d.Duration)) / 1e4),
       text: String(d.text?.Text ?? ""),
     });
   }
   return out;
 }
 
-// text → { audio: Uint8Array of MP3 bytes, sentences: [{ t0, t1, text }] }
-export async function edgeSynthesize(text, voice = "zh-CN-XiaoxiaoNeural") {
+// text → { audio: Uint8Array of MP3 bytes, sentences: [{ t0, text }] }
+export async function edgeSynthesize(text, voice) {
   const lang = voice.split("-").slice(0, 2).join("-");
   const connectionId = crypto.randomUUID().replaceAll("-", "");
   const url =

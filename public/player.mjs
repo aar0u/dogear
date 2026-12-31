@@ -29,7 +29,7 @@ import { $, el, icon } from "/app/ui.mjs";
 import * as ttsCore from "/tts-core.mjs";
 
 const MMS = globalThis.ManagedMediaSource;
-export const useStream = !!MMS?.isTypeSupported?.("audio/mpeg");
+const useStream = !!MMS?.isTypeSupported?.("audio/mpeg");
 
 export const player = {
   on: false,       // listening session active (bar visible)
@@ -39,7 +39,7 @@ export const player = {
   chunkIdx: -1,
   audio: null,     // element playing the current chunk
   standby: null,   // element preloading the next chunk (double buffer)
-  standbyKey: null, // "ci:k" of the chunk standby holds; null = nothing usable preloaded
+  standbyKey: null, // chunkKey of the chunk standby holds; null = nothing usable preloaded
   marks: null,     // [[ms, chunk offset], ...] of the chunk playing, when the server sent them
   status: "",      // "" | "loading" | "error"
   seekOff: null,   // chain engine: land the first chunk at this char offset
@@ -55,7 +55,7 @@ let startFloor = -1;
 function ttsUrl(file, idx) {
   const v = state.manifest?.generatedAt ?? "0";
   // n: an index names other text once the chunk size changes, and browsers keep the audio
-  return `/api/tts/${encodeURIComponent(state.id)}/${encodeURIComponent(file)}/${idx}?v=${encodeURIComponent(v)}&n=${ttsCore.CHUNK_CHARS}`;
+  return `/api/tts/${encodeURIComponent(state.id)}/${encodeURIComponent(file)}/${idx}?v=${encodeURIComponent(v)}&n=${ttsCore.CHUNK_CHARS}&voice=${ttsVoice()}`;
 }
 
 // The Space key: narration off starts it, narration on pauses or resumes it
@@ -119,6 +119,20 @@ function ensureAudio() {
   player.standby = makeAudio();
 }
 
+// ---------- voice ----------
+
+const ttsVoice = () => {
+  const v = localStorage.getItem("dogear_tts_voice");
+  return ttsCore.VOICES.includes(v) ? v : ttsCore.VOICES[0];
+};
+
+// reads on from the current sentence in the new voice
+function pickVoice(e) {
+  try { localStorage.setItem("dogear_tts_voice", e.target.value); } catch { /* private mode */ }
+  e.target.blur(); // a focused list would keep the reader's keys to itself
+  playFrom(state.idx, state.off);
+}
+
 // ---------- speaking speed ----------
 //
 // Every engine plays through an HTMLAudioElement, so the speed is the elements'
@@ -131,12 +145,29 @@ const ttsRate = () => {
   return RATES.includes(v) ? v : 1;
 };
 
-function trackAudio(a) {
-  audios.add(a);
-  a.addEventListener("timeupdate", sleepCheck);
+// the element the voice is in, whichever engine plays it
+const voiceEl = () => (useStream ? stream.el : player.audio);
+
+// what the elements of both engines have in common
+function newAudio() {
+  const a = new Audio();
+  a.preload = "auto";
   a.defaultPlaybackRate = ttsRate();
   a.playbackRate = ttsRate();
   a.preservesPitch = true;
+  audios.add(a);
+  const setPlaying = (playing) => {
+    if (a !== voiceEl()) return;
+    player.playing = playing;
+    if (playing) player.status = "";
+    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+    updatePlayerBar();
+  };
+  a.addEventListener("playing", () => setPlaying(true));
+  a.addEventListener("pause", () => setPlaying(false));
+  a.addEventListener("waiting", () => { if (a === voiceEl()) setStatus("loading"); });
+  a.addEventListener("timeupdate", sleepCheck);
+  return a;
 }
 
 function cycleRate() {
@@ -166,22 +197,19 @@ let sleepAt = 0;
 
 function sleepCheck() {
   if (!sleepAt || Date.now() < sleepAt) return;
-  clearTimeout(sleepTimer);
-  sleepTimer = 0;
-  sleepAt = 0;
-  sleepMin = 0;
+  setSleep(0);
   if (player.on && player.playing) playerPlayPause();
+}
+
+function setSleep(minutes) {
+  sleepMin = minutes;
+  sleepAt = minutes ? Date.now() + minutes * 60_000 : 0;
+  clearTimeout(sleepTimer);
+  if (minutes) sleepTimer = setTimeout(sleepCheck, minutes * 60_000 + 50);
   paintSleep();
 }
 
-function cycleSleep() {
-  sleepMin = SLEEP_MINUTES[(SLEEP_MINUTES.indexOf(sleepMin) + 1) % SLEEP_MINUTES.length];
-  clearTimeout(sleepTimer);
-  sleepTimer = 0;
-  sleepAt = sleepMin ? Date.now() + sleepMin * 60_000 : 0;
-  if (sleepMin) sleepTimer = setTimeout(sleepCheck, sleepMin * 60_000 + 50);
-  paintSleep();
-}
+const cycleSleep = () => setSleep(SLEEP_MINUTES[(SLEEP_MINUTES.indexOf(sleepMin) + 1) % SLEEP_MINUTES.length]);
 
 function paintSleep() {
   const btn = $("#sleepBtn");
@@ -191,40 +219,23 @@ function paintSleep() {
   btn.classList.toggle("active", !!sleepMin);
 }
 
-// The two elements swap roles as chunks advance and share these handlers;
-// events from whichever is standby are ignored, except a failed preload,
-// which drops the preload so playChunk falls back to a fresh load.
+// The chain engine's two elements swap roles as chunks advance and share these
+// handlers; events from whichever is standby are ignored, except a failed
+// preload, which drops the preload so playChunk falls back to a fresh load.
 function makeAudio() {
-  const a = new Audio();
-  a.preload = "auto";
-  trackAudio(a);
-  const msn = ("mediaSession" in navigator) ? navigator.mediaSession : null;
+  const a = newAudio();
   const active = (fn) => () => { if (a === player.audio) fn(); };
-  a.addEventListener("playing", active(() => {
-    player.playing = true; player.status = "";
-    if (msn) msn.playbackState = "playing";
-    updatePlayerBar();
-  }));
-  a.addEventListener("pause", active(() => {
-    player.playing = false;
-    if (msn) msn.playbackState = "paused";
-    updatePlayerBar();
-  }));
-  a.addEventListener("waiting", active(() => { player.status = "loading"; updatePlayerBar(); }));
-  // chain engine: a reading started mid-chunk seeks into the first chunk
-  // once its duration is known — the same proportional chars↔time map
-  // onAudioTime reads positions with
+  // a reading started mid-chunk seeks into the first chunk once its duration
+  // is known
   a.addEventListener("loadedmetadata", active(() => {
     // the unlock silence also loads — it must not consume the seek
     if (a.currentSrc.startsWith("data:")) return;
     if (player.seekOff == null) return;
-    const c = player.chunks[player.chunkIdx];
+    const seg = chunkSeg();
     const off = player.seekOff;
     player.seekOff = null;
-    if (c && off > c.start && Number.isFinite(a.duration) && a.duration > 0) {
-      a.currentTime = player.marks
-        ? Math.min(a.duration, ttsCore.markTimeFor(player.marks, off - c.start))
-        : Math.min(1, (off - c.start) / c.chars) * a.duration;
+    if (seg && off > seg.start) {
+      a.currentTime = segTimeFor(seg, off);
       // landed: the pre-roll is over. Holding on until the estimate reaches
       // the request could outlast the whole chunk (the char map is only
       // proportional), leaving the voice running with no mark.
@@ -235,7 +246,9 @@ function makeAudio() {
   // the unlock silence also ends — it must not advance the narration
   a.addEventListener("ended", active(() => {
     if (a.currentSrc.startsWith("data:")) return;
-    advanceChunk(1);
+    startFloor = -1;
+    player.seekOff = null;
+    playChunk(player.chunkIdx + 1);
   }));
   // some browsers cannot decode the unlock silence, which says nothing about
   // the narration still loading
@@ -264,18 +277,15 @@ function playFrom(ci, off) {
     playChunk(ttsCore.chunkIndexFor(player.chunks, off));
     return;
   }
-  player.status = "loading";
-  updatePlayerBar();
+  setStatus("loading");
   fetchChapter(ci)
     .then(() => { if (player.on) playFrom(ci, off); })
-    .catch(() => { player.status = "error"; updatePlayerBar(); });
+    .catch(() => setStatus("error"));
 }
 
-// A chunk's audio and its sentence marks come in one response (the marks are
-// the X-Tts-Marks header, invisible to an <audio src>), so the chain engine
-// fetches the bytes itself and hands the element a blob URL.
-const chunkLoads = new Map(); // "ci:k" -> Promise<{ url, marks }>
-const chunkReady = new Map(); // "ci:k" -> { url, marks }, once loaded
+const chunkLoads = new Map(); // chunkKey -> Promise<{ url, marks }>
+const chunkReady = new Map(); // chunkKey -> { url, marks }, once loaded
+const chunkKey = (ci, k) => `${ci}:${k}:${ttsVoice()}`;
 
 function parseMarks(header) {
   try {
@@ -286,15 +296,21 @@ function parseMarks(header) {
   }
 }
 
+// A chunk's audio and its sentence marks come in one response (the marks are
+// the X-Tts-Marks header, invisible to an <audio src>), so both engines fetch
+// the bytes themselves.
+async function fetchChunk(ci, k) {
+  const res = await fetch(ttsUrl(state.manifest.chapters[ci].file, k));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return { blob: await res.blob(), marks: parseMarks(res.headers.get("x-tts-marks")) };
+}
+
 function loadChunk(ci, k) {
-  const key = `${ci}:${k}`;
+  const key = chunkKey(ci, k);
   let p = chunkLoads.get(key);
   if (!p) {
-    const file = state.manifest.chapters[ci].file;
-    p = fetch(ttsUrl(file, k)).then(async (res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const v = { url: URL.createObjectURL(blob), marks: parseMarks(res.headers.get("x-tts-marks")) };
+    p = fetchChunk(ci, k).then(({ blob, marks }) => {
+      const v = { url: URL.createObjectURL(blob), marks };
       chunkReady.set(key, v);
       return v;
     });
@@ -318,10 +334,10 @@ let chunkGen = 0;
 
 function playChunk(k) {
   const c = player.chunks[k];
-  if (!c) return advanceChapter(1);
+  if (!c) return nextChapter();
   player.chunkIdx = k;
   const ci = player.chapIdx;
-  const key = `${ci}:${k}`;
+  const key = chunkKey(ci, k);
   const gen = ++chunkGen;
   const begin = (v) => {
     if (gen !== chunkGen || !player.on) return;
@@ -344,13 +360,12 @@ function playChunk(k) {
     player.marks = v.marks;
     player.status = player.audio.readyState >= 3 ? "" : "loading";
     player.audio.play().catch(() => {
-      player.status = "error";
-      updatePlayerBar();
+      setStatus("error");
       retryOnVisible();
     });
     // load the next chunk while this one plays — synthesis takes seconds,
     // and the standby element decodes it so the swap has no gap
-    const nextKey = `${ci}:${k + 1}`;
+    const nextKey = chunkKey(ci, k + 1);
     dropChunks([key, nextKey]);
     if (player.chunks[k + 1]) {
       loadChunk(ci, k + 1).then((nv) => {
@@ -366,12 +381,10 @@ function playChunk(k) {
   if (ready) return begin(ready);
   // not here yet: stop the old audio so a skip does not keep talking over the wait
   player.audio.pause();
-  player.status = "loading";
-  updatePlayerBar();
+  setStatus("loading");
   loadChunk(ci, k).then(begin).catch(() => {
     if (gen !== chunkGen) return;
-    player.status = "error";
-    updatePlayerBar();
+    setStatus("error");
     retryOnVisible();
   });
 }
@@ -387,27 +400,14 @@ function retryOnVisible() {
   document.addEventListener("visibilitychange", retry);
 }
 
-// The chain engine's own step to the next chunk when one finishes playing.
-function advanceChunk(d) {
-  startFloor = -1;
-  player.seekOff = null;
-  const k = player.chunkIdx + d;
-  if (k >= 0 && k < player.chunks.length) playChunk(k);
-  else advanceChapter(d < 0 ? -1 : 1);
-}
-
 // ⏮/⏭, for every engine: by paragraph, the unit the page shows. ⏭ is the start
 // of the next paragraph; ⏮ is the start of this one, or of the one before when
-// the voice has only just begun this one. (They used to move by synthesis chunk —
-// about 280 characters of whole sentences, whose edges fall anywhere in a
-// paragraph — so a press could land mid-paragraph and ⏮ jumped back almost two.)
+// the voice has only just begun this one.
 //
 // While a skip is still being voiced (synthesis takes seconds, and state.off
 // does not move until the voice arrives), the next press steps from that
 // pending target instead of from the old position, abandons the request in
 // flight, and waits for the presses to settle before asking for new audio.
-// Without this, a burst of presses re-requested the same paragraph over and
-// over and the voice never arrived.
 let skipPend = null; // { ci, off, timer }
 const SKIP_SETTLE_MS = 250;
 const SKIP_GIVE_UP_MS = 12_000;
@@ -445,13 +445,12 @@ function skipParagraph(d) {
   skipPend = { ci: to, off, timer: 0 };
   if (!pending) return run();
   skipPend.timer = setTimeout(run, SKIP_SETTLE_MS);
-  player.status = "loading";
-  updatePlayerBar();
+  setStatus("loading");
 }
 
-function advanceChapter(d) {
-  const ci = player.chapIdx + d;
-  if (ci < 0 || ci >= state.manifest.chapters.length) return closePlayer();
+function nextChapter() {
+  const ci = player.chapIdx + 1;
+  if (ci >= state.manifest.chapters.length) return closePlayer();
   const text = state.cache.get(state.manifest.chapters[ci].file);
   if (text !== undefined) {
     // the next chapter's text is prefetched in the common case — stay
@@ -467,9 +466,8 @@ function advanceChapter(d) {
 }
 
 function playerPlayPause() {
-  const a = useStream ? stream.el : player.audio;
   if (player.playing) {
-    a?.pause();
+    voiceEl().pause();
     flush();
     return;
   }
@@ -477,7 +475,7 @@ function playerPlayPause() {
     return useStream ? streamPlayFrom(state.idx, state.off) : playChunk(Math.max(0, player.chunkIdx));
   }
   if (useStream || (player.chapIdx === state.idx && player.chunkIdx >= 0))
-    a?.play().catch(() => { player.status = "error"; updatePlayerBar(); });
+    voiceEl()?.play().catch(() => setStatus("error"));
   else playFrom(state.idx, pageStartOffset() ?? state.off); // navigated while paused: read the page on screen
 }
 
@@ -494,10 +492,7 @@ export function closePlayer() {
   player.seekOff = null;
   alignForward = false;
   skipPendClear();
-  clearTimeout(sleepTimer);
-  sleepTimer = 0;
-  sleepAt = 0;
-  sleepMin = 0;
+  setSleep(0);
   startFloor = -1; // ✕ ends the session; the next 🔊 is a fresh reading
   for (const a of [player.audio, player.standby])
     if (a) { a.pause(); a.removeAttribute("src"); }
@@ -516,7 +511,7 @@ export function closePlayer() {
 // char range) for position sync. Playback behind currentTime is trimmed;
 // a seek out of the buffered range rebuilds the stream at the target chunk.
 
-export const stream = {
+const stream = {
   el: null,          // the single audio element
   ms: null, sb: null,
   segs: [],          // appended spans: {ci, k, start, chars, t0, t1}
@@ -534,24 +529,10 @@ const bufferedEnd = (sb) => (sb.buffered.length ? sb.buffered.end(sb.buffered.le
 
 function ensureStreamEl() {
   if (stream.el) return;
-  const a = new Audio();
-  a.preload = "auto";
-  trackAudio(a);
+  const a = newAudio();
   // ManagedMediaSource only engages with remote playback disabled — giving
   // up AirPlay for narration that survives the lock screen
   a.disableRemotePlayback = true;
-  const msn = ("mediaSession" in navigator) ? navigator.mediaSession : null;
-  a.addEventListener("playing", () => {
-    player.playing = true; player.status = "";
-    if (msn) msn.playbackState = "playing";
-    updatePlayerBar();
-  });
-  a.addEventListener("pause", () => {
-    player.playing = false;
-    if (msn) msn.playbackState = "paused";
-    updatePlayerBar();
-  });
-  a.addEventListener("waiting", () => { player.status = "loading"; updatePlayerBar(); });
   a.addEventListener("timeupdate", onStreamTime);
   // the unlock silence (data: URI) also ends, or fails to decode — only a real
   // stream ending means the whole book finished
@@ -584,11 +565,10 @@ function streamPlayFrom(ci, off) {
   if (!ch) return closePlayer();
   const text = state.cache.get(ch.file);
   if (text === undefined) {
-    player.status = "loading";
-    updatePlayerBar();
+    setStatus("loading");
     fetchChapter(ci)
       .then(() => { if (player.on) streamPlayFrom(ci, off); })
-      .catch(() => { player.status = "error"; updatePlayerBar(); });
+      .catch(() => setStatus("error"));
     return;
   }
   const chunks = ttsCore.chunkChapter(text);
@@ -630,9 +610,8 @@ function streamStart(ci, k, off = -1) {
   // the managed source tells us when it wants data (incl. from lock screen)
   ms.addEventListener("startstreaming", () => feedStream(gen));
   stream.el.src = url;
-  player.status = "loading";
-  stream.el.play().catch(() => { player.status = "error"; updatePlayerBar(); });
-  updatePlayerBar();
+  stream.el.play().catch(() => setStatus("error"));
+  setStatus("loading");
   setMediaSession();
 }
 
@@ -654,25 +633,17 @@ async function feedStream(gen) {
   }
   stream.fetching = true;
   try {
-    const file = state.manifest.chapters[next.ci].file;
-    const res = await fetch(ttsUrl(file, next.k));
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const buf = await res.arrayBuffer();
+    const { blob, marks } = await fetchChunk(next.ci, next.k);
+    const buf = await blob.arrayBuffer();
     if (gen !== stream.gen) return;
-    stream.pendingSeg = {
-      ci: next.ci, k: next.k, start: next.chunk.start, chars: next.chunk.chars,
-      marks: parseMarks(res.headers.get("x-tts-marks")),
-    };
+    stream.pendingSeg = { ci: next.ci, k: next.k, start: next.chunk.start, chars: next.chunk.chars, marks };
     stream.sb.appendBuffer(buf);
     stream.feedCi = next.ci;
     stream.feedK = next.k + 1;
   } catch {
     if (gen !== stream.gen) return;
     // synthesis hiccup: only alarm the user if we're about to run dry
-    if (bufferedEnd(stream.sb) - stream.el.currentTime < 10) {
-      player.status = "error";
-      updatePlayerBar();
-    }
+    if (bufferedEnd(stream.sb) - stream.el.currentTime < 10) setStatus("error");
     setTimeout(() => feedStream(gen), 4000);
   } finally {
     // never clear a NEWER generation's flag: a rebuild mid-fetch starts its
@@ -729,8 +700,14 @@ function onStreamUpdateEnd(gen) {
   feedStream(gen);
 }
 
-// Timeline position <-> chapter char offset inside one appended chunk: the
-// server's sentence marks when it sent them, else proportional to length.
+// the chain engine's current chunk as a span: its element holds that chunk alone
+function chunkSeg() {
+  const c = player.chunks[player.chunkIdx];
+  return c && { ...c, marks: player.marks, t0: 0, t1: player.audio.duration };
+}
+
+// Playback position <-> chapter char offset inside one chunk, for both engines:
+// the server's sentence marks when it sent them, else proportional to length.
 function segTimeFor(seg, off) {
   if (seg.marks) return seg.t0 + Math.min(seg.t1 - seg.t0, ttsCore.markTimeFor(seg.marks, off - seg.start));
   return seg.t0 + Math.min(1, (off - seg.start) / seg.chars) * (seg.t1 - seg.t0);
@@ -849,12 +826,19 @@ function buildPlayerBar() {
       el("button", { class: "iconbtn", id: "ppBtn", title: t("player.playPause"), onclick: playerPlayPause }),
       el("button", { class: "iconbtn", id: "backBtn", title: t("player.back"), onclick: () => skipParagraph(-1) }, icon("back")),
       el("button", { class: "iconbtn", id: "fwdBtn", title: t("player.forward"), onclick: () => skipParagraph(1) }, icon("forward")),
+      el("select", { id: "voiceSel", title: t("player.voice"), "aria-label": t("player.voice"), onchange: pickVoice },
+        ttsCore.VOICES.map((v) => el("option", { value: v, selected: v === ttsVoice() }, t("voice." + v)))),
       el("button", { class: "iconbtn ratebtn", id: "rateBtn", title: t("player.rate", ttsRate()), onclick: cycleRate }, `${ttsRate()}×`),
       el("button", { class: "iconbtn ratebtn", id: "sleepBtn", onclick: cycleSleep }),
       el("div", { class: "player-status", id: "playerStatus" }, ""),
       el("button", { class: "iconbtn", title: t("player.stop"), onclick: closePlayer }, icon("close"))),
   );
   paintSleep();
+  updatePlayerBar();
+}
+
+function setStatus(status) {
+  player.status = status;
   updatePlayerBar();
 }
 
@@ -940,19 +924,9 @@ function markSpoken(off) {
 
 function onAudioTime() {
   if (!player.playing || player.chapIdx !== state.idx) return;
-  const c = player.chunks[player.chunkIdx];
-  if (!c) return;
-  // proportional to the real clip length when known (exact at chunk edges);
-  // the measured chars/sec constant is only the pre-metadata fallback
-  const dur = player.audio.duration;
-  const spoken = Number.isFinite(dur) && dur > 0
-    ? (player.audio.currentTime / dur) * c.chars
-    : player.audio.currentTime * ttsCore.CHARS_PER_SEC;
-  // with the server's sentence marks the position is exact (the sentence
-  // being spoken); without them it is the proportional estimate
-  const off = player.marks
-    ? c.start + ttsCore.markOffsetAt(player.marks, player.audio.currentTime)
-    : Math.min(c.start + Math.floor(spoken), c.start + c.chars - 1);
+  const seg = chunkSeg();
+  if (!seg) return;
+  const off = segOffsetAt(seg, player.audio.currentTime);
   // pre-roll before the requested start: hold the page and the bookmark
   if (startFloor >= 0) {
     if (off < startFloor) return;

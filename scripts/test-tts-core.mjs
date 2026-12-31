@@ -1,4 +1,4 @@
-// Paragraph skipping for the ⏮/⏭ buttons.
+// Paragraph skipping (⏮/⏭), sentence marks and note markers.
 import assert from "node:assert/strict";
 import {
   alignMarks, markOffsetAt, markTimeFor, paragraphStarts, RESTART_CHARS, sentenceEndFor, sentenceStartFor, skipTarget, ttsPrompt,

@@ -61,7 +61,7 @@ node scripts/publish-book.mjs --from-dav 书名.epub    # 文件已在 DAV_ROOT 
 
 ## 已知限制
 
-- 朗读需要网络，由自建的 NeuTTS 服务合成（`TTS_URL`，服务代码在 keel 仓库的 `azure/void/tts`）。
-- 服务连不上时改用微软 Edge 的非官方接口（`src/edge-tts.js`），声音会不同。微软改过令牌算法，这个接口以后可能再失效。
+- 朗读需要网络。声音在播放条上选：tw 和 lin 由自建的 NeuTTS 服务合成（`TTS_URL`，服务代码在 keel 仓库的 `azure/void/tts`），服务连不上时改用晓晓。
+- 晓晓、云希、云健用的是微软 Edge 的非官方接口（`src/edge-tts.js`）。微软改过令牌算法，这个接口以后可能再失效。
 - 书架冷启动要几秒（需要多次访问 WebDAV）。
 - `workers.dev` 域名下没有 Cache API，服务端不缓存；章节靠浏览器和 service worker 缓存。

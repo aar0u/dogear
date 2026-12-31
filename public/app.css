@@ -709,8 +709,19 @@ dialog .field input { background: var(--bg); }
 }
 :root[data-bars] .playerbar { bottom: calc(3.9rem + env(safe-area-inset-bottom)); }
 .playerbar .iconbtn { min-height: 2.5rem; color: var(--fg); }
-/* the speed and the timer are words, not glyphs: status-text size */
-.playerbar .ratebtn { font-size: 0.85rem; color: var(--muted); }
+/* the voice, the speed and the timer are words, not glyphs: status-text size */
+.playerbar :is(.ratebtn, select) { font-size: 0.85rem; color: var(--muted); }
+.playerbar select {
+  appearance: none;
+  field-sizing: content;
+  min-height: 2.5rem;
+  padding: 0 0.4rem;
+  text-align: center;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.playerbar option { color: var(--fg); background: var(--card); }
 .playerbar .ratebtn.active { color: var(--accent); }
 .player-status {
   flex: 0 1 auto;

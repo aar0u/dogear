@@ -5,8 +5,8 @@
 const TIMEOUT_MS = 15_000;
 
 // text → { audio: Uint8Array of MP3 bytes, sentences: [{ t0, text }] }, like edgeSynthesize
-export async function neuttsSynthesize(text, env) {
-  const res = await fetch(env.TTS_URL, {
+export async function neuttsSynthesize(text, voice, env) {
+  const res = await fetch(`${env.TTS_URL}?voice=${voice}`, {
     method: "POST",
     body: text,
     headers: {

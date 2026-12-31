@@ -94,11 +94,13 @@ export function onTouchEnd(e) {
 }
 
 export function onTap(e) {
+  // from the event's path: a press may have replaced the icon it landed on
+  const control = e.composedPath().find((n) => n instanceof Element && n.matches("button, a"));
   // a button pressed with the pointer would keep the focus, and Space would
   // press it again instead of pausing (detail is 0 for a press from the keyboard)
-  if (e.detail && e.target instanceof Element) e.target.closest("button, a")?.blur();
+  if (e.detail) control?.blur();
   if (Date.now() - lastTouchTap < 500) return; // synthesized after a touch tap
-  handleTap(e.clientX, e.clientY, e.target);
+  handleTap(e.clientX, e.clientY, control ?? e.target);
 }
 
 // The screen is a 3×3 grid. The centre cell shows/hides the bars, the cell
