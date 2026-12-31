@@ -18,9 +18,12 @@
 //   locked, and the system keeps the page alive to buffer ahead.
 // - CHAIN (everything else): the double-buffered element swap. Chrome and
 //   Firefox happily chain play() from the `ended` handler in background.
+//   It also plays a human narration (scripts/publish-audio.mjs): a chapter with
+//   a recording is one chunk, and the chapters without one are synthesized.
+//   STREAM is mp3 only and synthesizes every chapter.
 
 import { t } from "/i18n.js";
-import { state } from "/app/book.mjs";
+import { bookUrl, state } from "/app/book.mjs";
 import { fetchChapter, openChapter, updateProgress } from "/app/chapter.mjs";
 import { flush, savePos } from "/app/position.mjs";
 import { followVoice, highlightSentence, isOffScreen, pageStartOffset, showOffset } from "/app/text.mjs";
@@ -29,6 +32,8 @@ import * as ttsCore from "/tts-core.mjs";
 
 const MMS = globalThis.ManagedMediaSource;
 const useStream = !!MMS?.isTypeSupported?.("audio/mpeg");
+// the human recording of a chapter (see CHAIN)
+const recording = (ci) => (useStream ? undefined : state.manifest?.chapters[ci]?.audio);
 
 export const player = {
   on: false,       // listening session active (bar visible)
@@ -273,7 +278,7 @@ function playFrom(ci, off) {
   const text = state.cache.get(ch.file);
   if (text !== undefined) {
     player.chapIdx = ci;
-    player.chunks = ttsCore.chunkChapter(text);
+    player.chunks = chapterChunks(ci, text);
     off = sentenceAlign(player.chunks, off);
     startFloor = off;
     player.seekOff = off; // land inside the chunk, not at its start
@@ -285,6 +290,9 @@ function playFrom(ci, off) {
     .then(() => { if (player.on) playFrom(ci, off); })
     .catch(() => setStatus("error"));
 }
+
+const chapterChunks = (ci, text) =>
+  recording(ci) ? [{ start: 0, chars: text.length, text }] : ttsCore.chunkChapter(text);
 
 const chunkLoads = new Map(); // chunkKey -> Promise<{ url, marks }>
 const chunkReady = new Map(); // chunkKey -> { url, marks }, once loaded
@@ -299,12 +307,22 @@ function parseMarks(header) {
   }
 }
 
-// A chunk's audio and its sentence marks come in one response (the marks are
-// the X-Tts-Marks header, invisible to an <audio src>), so both engines fetch
-// the bytes themselves.
-async function fetchChunk(ci, k) {
-  const res = await fetch(ttsUrl(state.manifest.chapters[ci].file, k));
+async function fetchOk(url) {
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+// A synthesized chunk's audio and its sentence marks come in one response (the
+// marks are the X-Tts-Marks header, invisible to an <audio src>), so both
+// engines fetch the bytes themselves.
+async function fetchChunk(ci, k) {
+  const audio = recording(ci);
+  if (audio) {
+    const [sound, marks] = await Promise.all([fetchOk(bookUrl(`${audio}.opus`)), fetchOk(bookUrl(`${audio}.json`))]);
+    return { blob: await sound.blob(), marks: await marks.json() };
+  }
+  const res = await fetchOk(ttsUrl(state.manifest.chapters[ci].file, k));
   return { blob: await res.blob(), marks: parseMarks(res.headers.get("x-tts-marks")) };
 }
 
@@ -368,10 +386,11 @@ function playChunk(k) {
     });
     // load the next chunk while this one plays — synthesis takes seconds,
     // and the standby element decodes it so the swap has no gap
-    const nextKey = chunkKey(ci, k + 1);
+    const [nci, nk] = player.chunks[k + 1] ? [ci, k + 1] : [ci + 1, 0];
+    const nextKey = chunkKey(nci, nk);
     dropChunks([key, nextKey]);
-    if (player.chunks[k + 1]) {
-      loadChunk(ci, k + 1).then((nv) => {
+    if (state.manifest.chapters[nci]) {
+      loadChunk(nci, nk).then((nv) => {
         if (gen !== chunkGen || !player.on || document.visibilityState === "hidden") return;
         player.standby.src = nv.url;
         player.standbyKey = nextKey;
@@ -464,7 +483,7 @@ function nextChapter() {
     // synchronous inside the `ended` event: iOS refuses playback started
     // from an async continuation while the screen is off
     player.chapIdx = ci;
-    player.chunks = ttsCore.chunkChapter(text);
+    player.chunks = chapterChunks(ci, text);
     playChunk(0);
     openChapter(ci, 0).then(() => flush());
     return;
@@ -855,8 +874,11 @@ function updatePlayerBar() {
   if (!$("#playerbar")) return;
   $("#ppBtn").replaceChildren(icon(player.playing ? "pause" : "play"));
   let label = "";
-  if (player.status === "loading") label = t("player.generating");
+  const recorded = recording(player.chapIdx);
+  $("#voiceSel").hidden = !!recorded;
+  if (player.status === "loading") label = t(recorded ? "ui.loading" : "player.generating");
   else if (player.status === "error") label = t("player.error");
+  else if (recorded) label = t("player.recorded");
   else if (player.chunks.length && player.chunkIdx >= 0)
     label = t("player.chunk", player.chunkIdx + 1, player.chunks.length);
   $("#playerStatus").textContent = label;

@@ -7,7 +7,8 @@
 //            strands the chapter someone is in the middle of — without
 //            pulling a whole reading window over cellular uninvited.
 //   "1"    — explicit, armed by the save button (in the reader or on the shelf):
-//            the full window [idx−5, idx+50] — enough book for a flight.
+//            the full window [idx−5, idx+50] — enough book for a flight, with
+//            the recordings of a narrated book (2 to 3 MB a chapter).
 //   "0"    — off: nothing cached, the book's cache deleted.
 //
 // A tap on an unlit button always arms, a tap on a lit one always turns off — the
@@ -74,8 +75,10 @@ export async function fillOfflineWindow(id, manifest, idx, alive = () => true) {
   const ahead = offlineExplicit(id) ? OFFLINE_AHEAD : OFFLINE_AHEAD_IMPLICIT;
   const hi = Math.min(chs.length - 1, idx + ahead);
   const want = new Set();
-  for (const { file, images = [] } of chs.slice(lo, hi + 1))
-    for (const f of [file, ...images.map(([, image]) => image)]) want.add(assetUrl(id, f, manifest.generatedAt));
+  for (const { file, images = [], audio } of chs.slice(lo, hi + 1)) {
+    const sound = audio && offlineExplicit(id) ? [`${audio}.json`, `${audio}.opus`] : [];
+    for (const f of [file, ...images.map(([, image]) => image), ...sound]) want.add(assetUrl(id, f, manifest.generatedAt));
+  }
 
   const cache = await caches.open(bookCacheName(id));
   await cache.put(

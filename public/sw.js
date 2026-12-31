@@ -3,8 +3,8 @@
 // - app shell (/, app.css, app.js and its modules) — network-first
 //   with a short timeout, cache fallback: the page opens with no (or a
 //   stalling) connection but updates normally when online
-// - /books/**/*.txt and their pictures — cache-first: these files are immutable,
-//   and the PAGE decides which ones are cached (the ±window in app/offline.mjs)
+// - /books/**/*.txt, their pictures and recordings — cache-first: these files are
+//   immutable, and the PAGE decides which ones are cached (the ±window in app/offline.mjs)
 // - /books/**/manifest.json — network-first, cache fallback
 // - /books/**/cover.jpg — the cached copy at once, refreshed behind it
 // - /api/* — untouched (position sync has its own offline handling)

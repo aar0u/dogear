@@ -22,6 +22,7 @@ node scripts/dev-mock.mjs     # 内存 WebDAV + wrangler dev，访问密码 dev-
 node scripts/test-api.mjs     # Worker 测试
 node scripts/test-epub.mjs    # EPUB 解析测试
 node scripts/test-tts-core.mjs # 朗读分段测试
+node scripts/test-audio.mjs   # 真人朗读对齐测试
 ```
 
 用真实 WebDAV 开发：复制 `.dev.vars.example` 为 `.dev.vars` 并填写，`pnpm exec wrangler dev`。`node scripts/check-dav.mjs` 可以先检查 WebDAV 账号是否可用。
@@ -58,6 +59,22 @@ node scripts/publish-book.mjs 书名.txt --title 书名 --author 作者
 node scripts/publish-book.mjs 书名.epub
 node scripts/publish-book.mjs --from-dav 书名.epub    # 文件已在 DAV_ROOT 下
 ```
+
+## 真人朗读
+
+已经在书架上的书可以配上真人朗读的录音（Opus 格式）。需要 `ffmpeg` 和 `uv`；识别模型的下载位置写在 `scripts/transcribe.py` 开头。
+
+```
+uv run scripts/transcribe.py 录音目录 识别结果目录 --model 模型目录
+node scripts/publish-audio.mjs <书的网址名> 录音目录 识别结果目录 --dry-run   # 只看匹配结果
+node scripts/publish-audio.mjs <书的网址名> 录音目录 识别结果目录
+```
+
+- 录音按内容和正文对齐，不要求一个文件对应一章。文件名要以补零的集号开头，例如 `0209 标题.opus`。每集开头的「第几集」会剪掉。
+- 缺了某一集的章节不用录音，仍由语音合成朗读。iPhone 和 iPad 上全部用语音合成。
+- 两步都可以中断后重跑。录音有增补时也是重跑这两步。
+- 替换一本书后，录音要重新配一次；识别结果可以继续用。
+- 点了「离线缓存」的书会连录音一起存到设备上，每章 2 到 3 MB。
 
 ## 已知限制
 

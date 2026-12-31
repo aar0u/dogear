@@ -6,6 +6,8 @@
 // WebDAV layout under DAV_URL/DAV_ROOT:
 //   books/<id>/manifest.json, books/<id>/<NNNN_title>.txt, books/<id>/cover.jpg,
 //   books/<id>/image-<NNNN>.jpg (the pictures inside its chapters),
+//   books/<id>/narration-<hash>.opus and .json (a chapter's recording and its
+//   sentence times, from scripts/publish-audio.mjs),
 //   books/<id>/source.epub or source.txt (the file the book was made from)
 //   state/pos/<id>.json     {chapter, char_off, updated_at}
 //   state/marks/<id>.json   {marks: [...], updated_at}
@@ -17,7 +19,7 @@ import { makeDav } from "./dav.js";
 import { neuttsSynthesize } from "./neutts.js";
 
 const ID_RE = /^[\w一-鿿぀-ヿ-]{1,64}$/u;
-const FILE_RE = /^[^/\\]{1,120}\.(?:txt|epub|json|jpe?g|png|webp)$/u;
+const FILE_RE = /^[^/\\]{1,120}\.(?:txt|epub|json|jpe?g|png|webp|opus)$/u;
 const LIBRARY_TTL_MS = 20_000;
 
 function json(data, status = 200, extra = {}) {
@@ -225,17 +227,19 @@ async function serveBook(request, env, path) {
   if (res.status === 404) return json({ error: "not found" }, 404);
   if (!res.ok) return json({ error: "storage error" }, 502);
 
-  const isManifest = file.endsWith(".json");
+  const isManifest = file === "manifest.json";
   const isImage = /\.(?:jpe?g|png|webp)$/.test(file);
   return new Response(request.method === "HEAD" ? null : res.body, {
     headers: {
-      "content-type": isManifest ? "application/json"
+      "content-type": file.endsWith(".json") ? "application/json"
+        : file.endsWith(".opus") ? "audio/ogg"
         : file.endsWith(".png") ? "image/png"
         : file.endsWith(".webp") ? "image/webp"
         : isImage ? "image/jpeg"
         : file.endsWith(".epub") ? "application/epub+zip"
         : "text/plain; charset=utf-8",
-      // chapters are immutable (the reader adds ?v=<manifest.generatedAt> to bust them)
+      // chapters are immutable (the reader adds ?v=<manifest.generatedAt> to bust
+      // them), and so are recordings, named by their content
       "cache-control": isManifest ? "public, max-age=60"
         : isImage ? "public, max-age=86400"
         : "public, max-age=2592000, immutable",
