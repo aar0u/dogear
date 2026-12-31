@@ -94,6 +94,9 @@ export function onTouchEnd(e) {
 }
 
 export function onTap(e) {
+  // a button pressed with the pointer would keep the focus, and Space would
+  // press it again instead of pausing (detail is 0 for a press from the keyboard)
+  if (e.detail && e.target instanceof Element) e.target.closest("button, a")?.blur();
   if (Date.now() - lastTouchTap < 500) return; // synthesized after a touch tap
   handleTap(e.clientX, e.clientY, e.target);
 }
