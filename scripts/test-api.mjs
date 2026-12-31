@@ -202,6 +202,37 @@ try {
     await lockedDav.close();
   }
 
+  // speech: our own server first, with the sentence marks; Edge when it is
+  // unreachable or turns the token down
+  {
+    const calls = [];
+    let status = 200;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith(env.DAV_URL)) return realFetch(url, init);
+      calls.push(new URL(url).hostname);
+      if (!String(url).startsWith("https://tts.test/")) throw new Error("edge is not reachable from here");
+      if (status !== 200) return new Response(null, { status });
+      assert.equal(init.body, "第二章，继续");
+      assert.equal(init.headers["CF-Access-Client-Secret"], "s");
+      return new Response("mp3", { headers: { "x-sentences": String.raw`[[0, "\u7b2c\u4e8c\u7ae0\uff0c\u7ee7\u7eed"]]` } });
+    };
+    const speak = () => worker.fetch(new Request(`http://t/api/tts/${id}/${encodeURIComponent(file)}/0`, {
+      headers: { "x-reader-key": env.READER_KEY },
+    }), { ...env, TTS_URL: "https://tts.test/", TTS_CLIENT_ID: "i", TTS_CLIENT_SECRET: "s" }, {});
+    try {
+      const spoken = await speak();
+      assert.equal(await spoken.text(), "mp3");
+      assert.equal(spoken.headers.get("x-tts-marks"), "[[0,0]]");
+      assert.deepEqual(calls.splice(0), ["tts.test"]);
+      status = 403;
+      assert.equal((await speak()).status, 502);
+      assert.deepEqual(calls, ["tts.test", "speech.platform.bing.com"]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
   // Sec-MS-GEC v2 golden value, produced by the edge-tts Python package's
   // generate_sec_ms_gec_v2(1762500000)
   assert.equal(await secMsGec(1762500000),

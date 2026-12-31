@@ -7,6 +7,7 @@
   // every `wrangler dev` and `wrangler deploy` (including Cloudflare's own build,
   // whose deploy command is plain `npx wrangler deploy`) has to produce it first.
   "build": { "command": "node scripts/vendor.mjs" },
+  "vars": { "TTS_URL": "https://tts.spotjoy.com/" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
@@ -14,6 +15,7 @@
     "run_worker_first": ["/api/*", "/books/*"]
   },
   "observability": { "enabled": true }
-  // Secrets (wrangler secret put): READER_KEY, DAV_URL, DAV_USER, DAV_PASS.
+  // Secrets (wrangler secret put): READER_KEY, DAV_URL, DAV_USER, DAV_PASS,
+  // TTS_CLIENT_ID, TTS_CLIENT_SECRET.
   // Local dev reads them from .dev.vars.
 }

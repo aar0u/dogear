@@ -9,13 +9,11 @@
 // the real audio.duration once metadata is loaded.
 export const CHARS_PER_SEC = 4.5;
 
-// Whole sentences are packed up to this many chars per chunk (~60–70 s of
-// audio per synthesis request). Chunk 0 is always the heading line alone
-// (chapter number + name announced by themselves — and at ~2 s of audio it
-// doubles as the fast start); the first content chunk after it stays small
-// so narration flows while the big chunks synthesize.
-export const CHUNK_CHARS = 280;
-export const FIRST_CHUNK_CHARS = 100;
+// Whole sentences are packed up to this many chars per chunk, ~20 s of audio:
+// a reading that starts anywhere waits for one whole chunk to be synthesized
+// (~5 s on our server, which also speaks at most 30 s per request). Chunk 0 is
+// always the heading line alone (chapter number + name announced by themselves).
+export const CHUNK_CHARS = 100;
 
 const ENDERS = "。！？；\n";
 const CLOSERS = "」』”’）)】";
@@ -79,9 +77,7 @@ export function chunkChapter(text) {
       if (cur) cur.end = b;
       continue;
     }
-    // chunk 0 is the heading; the first content chunk stays small
-    const limit = chunks.length <= 1 ? FIRST_CHUNK_CHARS : CHUNK_CHARS;
-    if (cur && cur.end - cur.start + (b - a) > limit) {
+    if (cur && cur.end - cur.start + (b - a) > CHUNK_CHARS) {
       chunks.push(cur);
       cur = null;
     }

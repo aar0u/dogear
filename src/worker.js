@@ -14,6 +14,7 @@
 import { alignMarks, chunkChapter, ttsPrompt } from "../public/tts-core.mjs";
 import { edgeSynthesize } from "./edge-tts.js";
 import { makeDav } from "./dav.js";
+import { neuttsSynthesize } from "./neutts.js";
 
 const ID_RE = /^[\w一-鿿぀-ヿ-]{1,64}$/u;
 const FILE_RE = /^[^/\\]{1,120}\.(?:txt|epub|json|jpe?g|png|webp)$/u;
@@ -426,6 +427,17 @@ async function handleBookmarks(request, env, url) {
 
 // ---------- TTS ----------
 
+// Our own voice, or Edge's while the server is away. Browsers keep ours for a day,
+// so a new voice is heard everywhere by the next one, and never keep the stand-in.
+async function synthesize(text, env) {
+  try {
+    return { ...await neuttsSynthesize(text, env), cache: "private, max-age=86400" };
+  } catch (err) {
+    console.error(`falling back to edge: ${err?.message ?? err}`);
+    return { ...await edgeSynthesize(text), cache: "no-store" };
+  }
+}
+
 async function handleTts(request, env, path) {
   if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
   const m = path.match(/^\/api\/tts\/([^/]+)\/([^/]+)\/(\d{1,4})$/);
@@ -442,20 +454,19 @@ async function handleTts(request, env, path) {
   const chunk = chunkChapter(await res.text())[chunkIdx];
   if (!chunk) return json({ error: "no such chunk" }, 404);
 
-  let bytes, sentences;
+  let speech;
   try {
-    ({ audio: bytes, sentences } = await edgeSynthesize(ttsPrompt(chunk.text)));
+    speech = await synthesize(ttsPrompt(chunk.text), env);
   } catch (err) {
     console.error(`tts ${id}/${file}/${chunkIdx}: ${err?.message ?? err}`);
     return json({ error: "tts failed" }, 502);
   }
-  // the client's ?v=<manifest.generatedAt> makes a re-split book a new URL
   // X-Tts-Marks: [[ms into the audio, char offset in the chunk], ...] — where
   // each spoken sentence starts, so the reader marks and seeks exactly
   // instead of guessing from the chunk's length. Absent when the sentences
   // cannot be followed in the text.
-  const headers = { "content-type": "audio/mpeg", "cache-control": "public, max-age=2592000, immutable" };
-  const marks = alignMarks(chunk.text, sentences);
+  const headers = { "content-type": "audio/mpeg", "cache-control": speech.cache };
+  const marks = alignMarks(chunk.text, speech.sentences);
   if (marks) headers["x-tts-marks"] = JSON.stringify(marks);
-  return new Response(bytes, { headers });
+  return new Response(speech.audio, { headers });
 }

@@ -6,3 +6,7 @@ DAV_USER=your-webdav-user
 DAV_PASS=your-webdav-app-password
 # folder inside the WebDAV account that holds books/ and state/
 DAV_ROOT=dogear
+# Cloudflare Access service token for the speech server (TTS_URL in wrangler.jsonc);
+# without it Edge's voice is used
+TTS_CLIENT_ID=
+TTS_CLIENT_SECRET=

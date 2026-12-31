@@ -1,7 +1,7 @@
 // dogear TTS player: all playback engines, the player bar,
 // and MediaSession. app/narration.mjs loads this module, once the reader is up.
 //
-// The worker synthesizes ~280-char chunks on demand (/api/tts/...) and the
+// The worker synthesizes ~100-char chunks on demand (/api/tts/...) and the
 // shared chunker in tts-core.mjs keeps both sides' offsets identical. While
 // audio plays it owns the reading position: playback time maps to a char
 // offset, feeding the same savePos/sync path as scrolling.
@@ -54,7 +54,8 @@ let startFloor = -1;
 
 function ttsUrl(file, idx) {
   const v = state.manifest?.generatedAt ?? "0";
-  return `/api/tts/${encodeURIComponent(state.id)}/${encodeURIComponent(file)}/${idx}?v=${encodeURIComponent(v)}`;
+  // n: an index names other text once the chunk size changes, and browsers keep the audio
+  return `/api/tts/${encodeURIComponent(state.id)}/${encodeURIComponent(file)}/${idx}?v=${encodeURIComponent(v)}&n=${ttsCore.CHUNK_CHARS}`;
 }
 
 // The Space key: narration off starts it, narration on pauses or resumes it
