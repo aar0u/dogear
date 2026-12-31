@@ -83,7 +83,7 @@ export function toggleSettings() {
 }
 
 // Everything this panel sets, back to the defaults — including what is kept
-// only on this device (the engine, the speed, keep-awake). The synced ones go
+// only on this device (the speed, keep-awake). The synced ones go
 // through their setters, so the server copy is overwritten too instead of
 // bringing the old values back at the next open. Progress, bookmarks and
 // downloaded data are not touched.
@@ -93,7 +93,7 @@ function resetSettings() {
   settings.size = DEFAULTS.size;
   settings.leading = DEFAULTS.leading;
   settings.width = DEFAULTS.width;
-  for (const key of ["dogear_tts", "dogear_tts_rate", "dogear_wake"]) {
+  for (const key of ["dogear_tts_rate", "dogear_wake"]) {
     try { localStorage.removeItem(key); } catch { /* private mode */ }
   }
   reanchor();

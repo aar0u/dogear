@@ -18,16 +18,6 @@
 //   locked, and the system keeps the page alive to buffer ahead.
 // - CHAIN (everything else): the double-buffered element swap. Chrome and
 //   Firefox happily chain play() from the `ended` handler in background.
-// - WASM (offline, wasm-tts.mjs): wasmtts's Matcha zh-en in a worker — no
-//   network after the one-time voice pack download. The reader's DEFAULT when
-//   the pack is in the cache (downloaded by the pill, never silently — ▶
-//   must not quietly pull ~140 MB over cellular). localStorage
-//   dogear_tts picks the default engine, "offline" (default) or "online"; the
-//   other one is the fallback (see ttsPref). Playback is wasmtts's own
-//   continuous-stream-player on the reader's one blessed element: the same
-//   single-timeline MediaSource discipline as STREAM, with the lock-screen
-//   rules this app found on its phone and handed upstream (watchdog, the
-//   5-minute chain death, Media Session) — see the WASM section below.
 
 import { t } from "/i18n.js";
 import { state } from "/app/book.mjs";
@@ -35,51 +25,11 @@ import { fetchChapter, openChapter, updateProgress } from "/app/chapter.mjs";
 import { lastUserScroll } from "/app/narration.mjs";
 import { flush, savePos } from "/app/position.mjs";
 import { followScroll, highlightSentence, pageStartOffset } from "/app/text.mjs";
-import { $, el, icon, showNote } from "/app/ui.mjs";
+import { $, el, icon } from "/app/ui.mjs";
 import * as ttsCore from "/tts-core.mjs";
-import * as wasmTts from "/wasm-tts.mjs";
-import { createContinuousStreamPlayer } from "/vendor/wasmtts/continuous-stream-player.mjs";
 
 const MMS = globalThis.ManagedMediaSource;
 export const useStream = !!MMS?.isTypeSupported?.("audio/mpeg");
-let wasmOn = false;
-let packOk = false; // the voice pack is complete in the cache (pickEngine)
-const useWasm = () => wasmOn;
-// 預設語音引擎 (owner, 2026-08-28): "offline" (the default) or "online"; the
-// other one is the fallback. Per-device, like 每頁行數 — the pack is on THIS
-// device and so is the signal.
-export function ttsPref() {
-  let v = null;
-  try { v = localStorage.getItem("dogear_tts"); } catch { /* private mode */ }
-  return v === "online" ? "online" : "offline";
-}
-// Re-run whenever the pack may have changed (module load, pill re-download,
-// session close) — but never under a live session: useWasm() is consulted
-// throughout playback, and an engine that swaps mid-stream strands the
-// timeline the other one owns. closePlayer re-picks, so a pack downloaded
-// while listening takes effect at the next ▶. The fallbacks that DO swap
-// under a session (engine failure, the network going away) each end the
-// timeline they leave before opening the other — see wasmSynthLoop and
-// feedStream.
-function pickEngine() {
-  return wasmTts.packReady().then((r) => {
-    packOk = !!r;
-    if (player.on) return;
-    wasmOn = packOk && ttsPref() === "offline";
-    console.log(`dogear tts engine: ${wasmOn ? "wasm (offline matcha)" : useStream ? "stream (ManagedMediaSource)" : "chain"}`);
-    wasmPrime();
-  });
-}
-pickEngine();
-
-// a page turn moves where ▶ would start (the page on screen): re-prime
-// once the reader settles — a no-op when the page still starts in the
-// primed sentence, one sentence of worker time otherwise
-let primeTimer = 0;
-document.addEventListener("scroll", () => {
-  clearTimeout(primeTimer);
-  primeTimer = setTimeout(wasmPrime, 1500);
-}, { capture: true, passive: true });
 
 export const player = {
   on: false,       // listening session active (bar visible)
@@ -107,74 +57,6 @@ function ttsUrl(file, idx) {
   return `/api/tts/${encodeURIComponent(state.id)}/${encodeURIComponent(file)}/${idx}?v=${encodeURIComponent(v)}`;
 }
 
-let packNoticed = false; // the voice-pack pill, at most once per session
-
-// A reading that lands on an online engine says why, once, with the fix one
-// tap away. Two flavors of one pill: a device that HAD the pack
-// and lost it to a model bump (packReady turns false on a phone that did
-// nothing wrong) gets 「需要更新」, because a silent fallback reads as the
-// app losing a feature it used to have; a device that never held the pack
-// gets the plain offer.
-//
-// The tap downloads in place and the button names the megabytes, so the cellular
-// guarantee — no silent ~145 MB — still holds. Narration keeps playing on
-// the online engine meanwhile; the offline one takes over at the next ▶
-// (closePlayer re-picks).
-//
-// dogear shows it once per device (not once per session, which nagged on every
-// visit) and takes it away by itself after a few seconds; `force` is the reader
-// asking for the offline voice by tapping the engine button, which always answers.
-const PACK_SEEN_KEY = "dogear_pack_offer_seen";
-function noticePack(force = false) {
-  if ((packNoticed && !force) || useWasm()) return;
-  // Cache Storage exists only on https or localhost. Elsewhere (a plain
-  // http://192.168.x.x address) the pack downloads fine and is thrown away, so
-  // the offer would come back every time — no offer there, only the reason when asked.
-  if (!("caches" in window)) {
-    if (!force) return;
-    const note = showNote(t("player.packInsecure"));
-    setTimeout(() => note.remove(), 12_000);
-    return;
-  }
-  (async () => {
-    const stale = await wasmTts.packStale();
-    const missing = await wasmTts.packMissingBytes();
-    // a complete pack here means pickEngine has not caught up yet — not news
-    if ((packNoticed && !force) || !missing) return;
-    const flavor = stale ? "stale" : "offer";
-    let seen = null;
-    try { seen = localStorage.getItem(PACK_SEEN_KEY); } catch { /* private mode */ }
-    if (!force && seen === flavor) return;
-    try { localStorage.setItem(PACK_SEEN_KEY, flavor); } catch { /* private mode */ }
-    packNoticed = true;
-    if (force) $("#packGoBtn")?.closest(".jumpnote")?.remove();
-    const goKey = stale ? "player.packGo" : "player.packGet";
-    const go = el("button", { class: "linklike", id: "packGoBtn", onclick: download },
-      t(goKey, Math.round(missing / 1048576)));
-    const note = showNote(t(stale ? "player.packStale" : "player.packOffer"), go);
-    const label = $(".jumpnote-text", note);
-    setTimeout(() => { if (!go.disabled) note.remove(); }, 12_000); // not while a download runs
-    async function download() {
-      go.disabled = true;
-      try {
-        await wasmTts.downloadPack(({ gotBytes, totalBytes }) => {
-          go.textContent = t("player.packBusy", Math.round((gotBytes / totalBytes) * 100));
-        });
-        label.textContent = t("player.packDone");
-        go.remove();
-        pickEngine(); // no-op while listening; closePlayer runs it again
-      } catch (err) {
-        // half a pack is fine: a retry skips what already landed
-        console.error("voice pack download failed:", err);
-        const why = err?.message ?? String(err);
-        label.textContent = `${t("player.packFail")}（${why.slice(0, 120)}）`;
-        go.textContent = t(goKey, Math.round(await wasmTts.packMissingBytes() / 1048576));
-        go.disabled = false;
-      }
-    }
-  })();
-}
-
 // The Space key: narration off starts it, narration on pauses or resumes it
 export function playPause() {
   if (!player.on) return togglePlayer();
@@ -188,39 +70,12 @@ export function togglePlayer() {
   // its start), so it routinely points a page or more behind the eye
   const visible = pageStartOffset();
   alignForward = visible !== null;
-  startPlayer(visible ?? state.off);
-}
-
-// The engine button: a tap flips the default and, under a live session,
-// reopens the reading on the other engine at the voice's own position —
-// inside the same tap, so the element blessing below still counts as a
-// gesture. Ending the session first is what keeps the mid-stream rule.
-function toggleTtsPref() {
-  // without the pack there is nothing to switch to — the tap is how you get it
-  if (!packOk) { noticePack(true); return; }
-  const next = ttsPref() === "online" ? "offline" : "online";
-  try { localStorage.setItem("dogear_tts", next); } catch { /* private mode: this session only */ }
-  if (!player.on) return;
-  const off = state.off;
-  closePlayer();
-  // the synchronous re-pick; closePlayer's async one lands on the same
-  // answer and stands down because the session is already on again
-  wasmOn = packOk && next === "offline";
-  startPlayer(off);
-}
-
-// open a session at `off` inside the current tap
-function startPlayer(off) {
   player.on = true;
   $("#audioBtn")?.classList.add("active");
-  // 線上為預設、離線為備援: with no network at ▶ the fallback starts at once
-  // instead of a stream that can only fail
-  if (!wasmOn && packOk && !navigator.onLine) wasmOn = true;
-  noticePack();
   // bless the element(s) inside this tap: iOS only lets an element play()
   // outside a gesture (chunk swaps happen on `ended`) after it has played
   // within one — a beat of silence counts
-  if (useWasm() || useStream) {
+  if (useStream) {
     ensureStreamEl();
     unlockAudio(stream.el);
   } else {
@@ -229,7 +84,7 @@ function startPlayer(off) {
     unlockAudio(player.standby);
   }
   buildPlayerBar();
-  playFrom(state.idx, off);
+  playFrom(state.idx, visible ?? state.off);
 }
 
 // called by openChapter: navigating while listening moves the narration too
@@ -237,20 +92,15 @@ function startPlayer(off) {
 // here — advance paths set chapIdx before opening the chapter)
 export function chapterOpened(i, offset) {
   if (player.on && player.playing && i !== player.chapIdx) playFrom(i, offset);
-  else if (!player.on) wasmPrime();
 }
 
 // called on visibilitychange→visible: show the chapter the narration
 // crossed into while the screen was off
 export function visibleCatchup() {
-  if ((stream.pendingOpen || wasm.pendingOpen) && player.on) {
+  if (stream.pendingOpen && player.on) {
     stream.pendingOpen = false;
-    wasm.pendingOpen = false;
     openChapter(state.idx, state.off);
   }
-  // the 5-minute chain death (a play() the lock screen left pending forever)
-  // is the upstream player's to recover from now: it re-kicks on the
-  // foreground flip unless the reader paused on purpose (autoResumeOnVisible)
 }
 
 // MP3 like the synthesized speech, so a browser that plays one plays the other
@@ -400,7 +250,6 @@ function makeAudio() {
 // when the chapter text is already loaded, so the audio.play() inside stays
 // within the user's tap gesture (iOS requirement).
 function playFrom(ci, off) {
-  if (useWasm()) return wasmPlayFrom(ci, off);
   if (useStream) return streamPlayFrom(ci, off);
   const ch = state.manifest.chapters[ci];
   if (!ch) return closePlayer();
@@ -532,10 +381,7 @@ function retryOnVisible() {
   const retry = () => {
     if (document.visibilityState !== "visible") return;
     document.removeEventListener("visibilitychange", retry);
-    if (player.on && !player.playing && player.status === "error") {
-      if (useWasm()) wasmReplay();
-      else playChunk(Math.max(0, player.chunkIdx));
-    }
+    if (player.on && !player.playing && player.status === "error") playChunk(Math.max(0, player.chunkIdx));
   };
   document.addEventListener("visibilitychange", retry);
 }
@@ -588,7 +434,6 @@ function skipParagraph(d) {
     const prev = skipPend;
     if (prev) prev.timer = setTimeout(skipPendClear, SKIP_GIVE_UP_MS);
     const crossed = to !== player.chapIdx;
-    if (useWasm()) return crossed ? wasmPlayFrom(to, off) : wasmSeekTo(to, off);
     if (useStream) return crossed ? streamPlayFrom(to, off) : streamSeekTo(to, off);
     if (!crossed) return playFrom(to, off);
     // chain engine: open the chapter on screen, then read from the target
@@ -621,14 +466,6 @@ function advanceChapter(d) {
 }
 
 function playerPlayPause() {
-  if (useWasm()) {
-    // pause() is the one user pause the upstream player knows; a system
-    // pause (lock screen) is "suspended" and auto-resumes on return
-    if (player.playing) { wasm.player?.pause(); flush(); return; }
-    if (player.status === "error") return wasmPlayFrom(state.idx, state.off);
-    wasm.player?.resume().catch(() => { player.status = "error"; updatePlayerBar(); });
-    return;
-  }
   const a = useStream ? stream.el : player.audio;
   if (player.playing) {
     a?.pause();
@@ -664,12 +501,10 @@ export function closePlayer() {
   for (const a of [player.audio, player.standby])
     if (a) { a.pause(); a.removeAttribute("src"); }
   streamTeardown();
-  wasmStop();
   highlightSentence(null); // pause keeps the mark; ✕ clears it
   $("#playerbar")?.remove();
   $("#audioBtn")?.classList.remove("active");
   flush();
-  pickEngine(); // a pack the pill downloaded mid-session takes effect now
 }
 
 // ---------- STREAM engine (ManagedMediaSource, Safari/iOS 17.1+) ----------
@@ -830,20 +665,8 @@ async function feedStream(gen) {
     stream.sb.appendBuffer(buf);
     stream.feedCi = next.ci;
     stream.feedK = next.k + 1;
-  } catch (e) {
+  } catch {
     if (gen !== stream.gen) return;
-    // 線上為預設、離線為備援: the network is gone — a fetch that got no answer
-    // (TypeError), not a bad one (HTTP) — and the pack is here: hand the
-    // reading over while the buffer still has something in it, rather than
-    // retrying every 4 s into silence. wasmPlayFrom ends this timeline and
-    // opens the offline one on the same element
-    if (packOk && player.on && (!navigator.onLine || e instanceof TypeError)
-        && bufferedEnd(stream.sb) - stream.el.currentTime < 30) {
-      wasmOn = true;
-      wasmPlayFrom(state.idx, state.off);
-      flashStatus(t("player.fellBack", t("player.engOffline")));
-      return;
-    }
     // synthesis hiccup: only alarm the user if we're about to run dry
     if (bufferedEnd(stream.sb) - stream.el.currentTime < 10) {
       player.status = "error";
@@ -986,32 +809,7 @@ function streamSeekTo(ci, off) {
   streamPlayFrom(ci, off);
 }
 
-// ---------- WASM engine (offline matcha — wasmtts's producer + player) ----------
-//
-// The offline reading rides wasmtts's own transport: matcha-producer.mjs
-// turns chapter text into sentence-sized mp3 units, each tagged with the raw
-// char span it speaks and the chapter it came from; continuous-stream-player
-// appends them to ONE MediaSource timeline on the reader's one blessed
-// element and keeps the lock-screen rules — the heartbeat watchdog (nudge,
-// then rebuild at the current unit), the 5-minute chain death (only pause()
-// is a user pause; a system pause is "suspended" and auto-resumes on
-// return), Media Session. What stays here is the reader's side of the
-// contract: chapter text → sentence spans (ttsPrompt on each prompt, offsets
-// kept raw), the next chapter when one runs out (`more`) and a chapter again
-// when the player rebuilds in one the producer has left (`restore`), the timeline position → (chapter,
-// char) → bookmark, highlight and page-follow, ⏮/⏭ at chunk grain, and the
-// engine fallbacks.
-
-export const wasm = {
-  gen: 0,             // session generation — stale async work checks this
-  player: null,       // the upstream player, made once on the reader's element
-  pendingOpen: false, // chapter crossed while hidden; DOM catches up on show
-  lastStatus: "",     // the upstream status last mirrored into the bar
-  primed: null,       // {ci, sentence}: the unit synthesized ahead of ▶ (wasmPrime)
-};
-
-// The ONLINE timeline's stall watchdog; the offline engine's lives in
-// wasmtts's player. Measured on device (2026-08-08, iOS 18.7): a lock-screen
+// The stall watchdog. Measured on device (2026-08-08, iOS 18.7): a lock-screen
 // pause/resume cycle can leave the element claiming "playing" with
 // currentTime frozen and 90 s buffered — for minutes, surviving further
 // pause/play cycles and visibility changes. Ran-dry is not this (it has no
@@ -1020,11 +818,11 @@ export const wasm = {
 // position if the nudge moved nothing.
 let watchdog = 0, lastCt = -1, stuckBeats = 0;
 function watchdogStart() {
-  if (watchdog || useWasm()) return;
+  if (watchdog) return;
   lastCt = -1;
   stuckBeats = 0;
   watchdog = setInterval(() => {
-    if (!player.on || useWasm()) { clearInterval(watchdog); watchdog = 0; return; }
+    if (!player.on) { clearInterval(watchdog); watchdog = 0; return; }
     const onStream = !!stream.ms;
     const ct = onStream && stream.el ? stream.el.currentTime : -1;
     const ahead = onStream && stream.sb ? bufferedEnd(stream.sb) - ct : 0;
@@ -1041,236 +839,6 @@ function watchdogStart() {
   }, 10000);
 }
 
-// A chapter's sentences for the producer: upstream's walk on the RAW text,
-// so meta.start/end are the reader's own offsets (the ones p[data-off] and
-// the highlight use); each sentence's prompt is cleaned by ttsPrompt the way
-// the online engines' chunks are (layout whitespace → 「，」 between Han).
-// A span with nothing to say (a note marker upstream split off after its
-// sentence) joins the one before it.
-function chapterSegments(ci, text) {
-  const segments = [];
-  for (const s of wasmTts.sentenceSpans(text)) {
-    const prompt = ttsCore.ttsPrompt(s.text);
-    if (!prompt && segments.length) segments.at(-1).end = s.end;
-    else segments.push({ text: prompt, start: s.start, end: s.end, tag: ci });
-  }
-  return segments;
-}
-
-function wasmStop() {
-  wasm.gen++;
-  wasm.player?.stop();
-  wasm.pendingOpen = false;
-  wasm.lastStatus = "";
-  wasm.primed = null;
-}
-
-// The sentence ▶ would start on (the page on screen — togglePlayer's
-// offset, not the sticky bookmark), synthesized before the tap (upstream
-// prime): on a warm engine the first sound then lands with the tap instead
-// of ~0.6 s after it. Runs when the reader lands on a chapter or turns a
-// page with the offline engine picked and no session open; nothing on a
-// cold engine (see engineWarm) and nothing without the chapter text. A ▶
-// elsewhere just voids it.
-async function wasmPrime() {
-  if (!wasmOn || player.on || !wasmTts.engineWarm() || !state.manifest) return;
-  const ci = state.idx, off = pageStartOffset() ?? state.off;
-  const text = state.cache.get(state.manifest.chapters[ci]?.file);
-  if (text === undefined) return;
-  const p = wasmTts.ensureProducer();
-  if (wasm.primed?.ci === ci && p.tag === ci && wasmTts.chunkIndexFor(p.segments, off) === wasm.primed.sentence) return;
-  p.setSegments(chapterSegments(ci, text), { tag: ci });
-  const sentence = wasmTts.chunkIndexFor(p.segments, off);
-  wasm.primed = { ci, sentence };
-  try {
-    await p.prime({ offset: off });
-  } catch {
-    if (wasm.primed?.ci === ci) wasm.primed = null;
-  }
-}
-
-// Start (or restart) the offline reading of chapter ci at char offset off.
-// Synchronous when the chapter text is loaded, so the player's one play()
-// stays inside the user's tap; the engine comes up alongside (from the cache
-// — packReady is what put the reader here) and audio lands when the first
-// unit is appended.
-function wasmPlayFrom(ci, off) {
-  const gen = ++wasm.gen;
-  wasm.player?.stop();
-  streamTeardown(); // an online timeline on the same element, if one is open
-  wasm.pendingOpen = false;
-  wasm.lastStatus = "";
-  const ch = state.manifest.chapters[ci];
-  if (!ch) return closePlayer();
-  const text = state.cache.get(ch.file);
-  if (text === undefined) {
-    player.status = "loading";
-    updatePlayerBar();
-    fetchChapter(ci)
-      .then(() => { if (player.on && gen === wasm.gen) wasmPlayFrom(ci, off); })
-      .catch(() => { player.status = "error"; updatePlayerBar(); });
-    return;
-  }
-  const chunks = ttsCore.chunkChapter(text);
-  player.chapIdx = ci;
-  player.chunks = chunks;
-  off = sentenceAlign(chunks, off);
-  player.chunkIdx = ttsCore.chunkIndexFor(chunks, off);
-  startFloor = off;
-  player.status = "loading"; // first audio lands when unit 1 is synthesized
-  updatePlayerBar();
-  setMediaSession();
-
-  const p = wasmTts.ensureProducer();
-  // the primed unit stands when ▶ lands in its sentence — setSegments/seekTo
-  // would void it; otherwise only the sentence holding the request, not the
-  // chunk from its start
-  const primed = wasm.primed?.ci === ci && p.tag === ci && wasmTts.chunkIndexFor(p.segments, off) === wasm.primed.sentence;
-  if (!primed) {
-    p.setSegments(chapterSegments(ci, text), { tag: ci });
-    p.seekTo(off);
-  }
-  wasm.primed = null;
-  // the next chapter when this one's sentences run out — fetched on demand;
-  // null at the book's end, which ends the timeline (`ended` closes the player)
-  const segmentsOf = async (ci) => {
-    if (!player.on || gen !== wasm.gen || ci < 0 || ci >= state.manifest.chapters.length) return null;
-    const t = state.cache.get(state.manifest.chapters[ci].file) ?? await fetchChapter(ci);
-    return gen === wasm.gen ? { segments: chapterSegments(ci, t), tag: ci } : null;
-  };
-  wasmTts.setMore(({ tag }) => segmentsOf(tag + 1));
-  // a chapter the producer has already left, when the player must rebuild
-  // its timeline there: ⏮ back across a boundary, or the watchdog striking
-  // inside the 90 s the producer runs ahead of the voice
-  wasmTts.setRestore((tag) => segmentsOf(tag));
-  ensureStreamEl();
-  wasm.player ??= createContinuousStreamPlayer({
-    audio: stream.el,
-    producer: p,
-    // play/pause the player installs itself; ⏮/⏭ are this reader's (chunk grain)
-    mediaSession: { handlers: { previoustrack: () => skipParagraph(-1), nexttrack: () => skipParagraph(1) } },
-    onUpdate: onWasmUpdate,
-    onSegment: onWasmSegment,
-  });
-  wasm.player.start().catch(() => {
-    if (gen !== wasm.gen) return;
-    player.status = "error";
-    updatePlayerBar();
-  });
-  wasmTts.ensureEngine().catch((e) => wasmFallback(gen, `引擎失敗 ${e?.message ?? e}`));
-}
-
-// The online engine takes over: end this timeline first, then open the
-// other one at the voice's position. Only an engine that cannot come up (or
-// a worker that died) gets here — a sentence the engine cannot read is
-// skipped by the producer and its span folded into the next unit.
-function wasmFallback(gen, why) {
-  if (gen !== wasm.gen || !player.on || !navigator.onLine) return;
-  console.warn("wasm-tts unavailable, falling back:", why);
-  wasmStop();
-  wasmOn = false;
-  playFrom(state.idx, state.off);
-  flashStatus(t("player.fellBack", t("player.engOnline")));
-}
-wasmTts.onEngineEvent((e) => {
-  if (e.type === "error" && e.action === "worker" && useWasm()) wasmFallback(wasm.gen, `worker ${e.message}`);
-});
-
-// upstream's status → the bar; the playhead → the reader's position. Fires on
-// every timeupdate and feed; the snapshot says whether it is even ours. The
-// producer running dry is `snap.drained`, not a status: `playing` holds
-// until the element itself ends (the whole book is synthesized up to 90 s
-// before the voice gets there), and the reader's `ended` listener on the
-// element is what closes the session.
-function onWasmUpdate(snap) {
-  if (!useWasm() || !player.on || !snap.active) return;
-  const playing = snap.status === "playing";
-  const status = snap.status === "opening" || snap.status === "buffering" ? "loading"
-    : snap.status === "error" ? "error" : "";
-  const shown = `${snap.status}/${playing}`;
-  if (shown !== wasm.lastStatus) {
-    wasm.lastStatus = shown;
-    player.playing = playing;
-    player.status = status;
-    if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
-    updatePlayerBar();
-  }
-  if (!playing || !snap.currentSegment) return;
-  const seg = snap.currentSegment;
-  const m = seg.meta;
-  if (!m || m.start === undefined) return;
-  // proportional inside the unit — a sentence is a few seconds, so this is
-  // finer than the online engines' chunk map
-  const frac = Math.min(1, Math.max(0, (snap.currentTime - seg.start) / (seg.end - seg.start || 1)));
-  const off = Math.min(m.start + Math.floor(frac * (m.end - m.start)), Math.max(m.start, m.end - 1));
-  wasmPosition(m.tag, off);
-}
-
-// each new unit under the voice: the chunk label follows (⏮/⏭ move on chunks)
-function onWasmSegment(seg) {
-  const m = seg?.meta;
-  if (!useWasm() || !player.on || m?.tag !== player.chapIdx) return;
-  const k = ttsCore.chunkIndexFor(player.chunks, m.start);
-  if (k !== player.chunkIdx) { player.chunkIdx = k; updatePlayerBar(); }
-}
-
-// The narration's position → the reader: the pre-roll floor, a chapter
-// crossing (hidden: bookkeeping only; visible: open the chapter), then the
-// bookmark, the highlight and the page-follow — the online timeline's
-// discipline (onStreamTime), on upstream's units.
-function wasmPosition(ci, off) {
-  if (startFloor >= 0) {
-    if (ci === player.chapIdx && off < startFloor) return;
-    startFloor = -1;
-  }
-  if (ci !== player.chapIdx) {
-    player.chapIdx = ci;
-    const text = state.cache.get(state.manifest.chapters[ci]?.file);
-    player.chunks = text !== undefined ? ttsCore.chunkChapter(text) : [];
-    player.chunkIdx = ttsCore.chunkIndexFor(player.chunks, off);
-    setMediaSession();
-    updatePlayerBar();
-  }
-  if (ci !== state.idx) {
-    if (document.visibilityState === "hidden") {
-      // screen off: keep position sync truthful without touching the DOM;
-      // the visible chapter catches up on the next visibilitychange
-      state.idx = ci;
-      state.off = off;
-      wasm.pendingOpen = true;
-      savePos();
-      return;
-    }
-    wasm.pendingOpen = false;
-    openChapter(ci, off).then(() => flush());
-    return;
-  }
-  reportOffset(off);
-}
-
-// resume/retry — ▶ in error state and the chain engine's visible retry
-function wasmReplay() {
-  wasm.player?.resume().catch(() => { /* bar shows state */ });
-}
-
-// ⏮/⏭ at chunk grain, like the online engines: the target chunk's first
-// sentence. On the timeline (upstream segments(): every unit still in the
-// buffer, the previous chapter's included) → the player seeks, or rebuilds
-// at that (chapter, sentence) when the audio is gone — asking the producer
-// to restore the chapter if `more` has moved it on; not on the timeline
-// (ahead of the synthesis, or a chapter never played) → start there.
-function wasmSeekTo(ci, target) {
-  const segs = wasm.player?.segments() ?? [];
-  const seg = segs.find((s) => s.meta?.tag === ci && s.meta.start <= target && target < s.meta.end)
-    ?? segs.find((s) => s.meta?.tag === ci && s.meta.start >= target);
-  if (seg) {
-    startFloor = -1;
-    wasm.player.seekToSegment(seg.index).catch(() => wasmPlayFrom(ci, target));
-    return;
-  }
-  wasmPlayFrom(ci, target);
-}
-
 // ---------- player bar / MediaSession ----------
 
 function buildPlayerBar() {
@@ -1282,23 +850,11 @@ function buildPlayerBar() {
       el("button", { class: "iconbtn", id: "fwdBtn", title: t("player.forward"), onclick: () => skipParagraph(1) }, icon("forward")),
       el("button", { class: "iconbtn ratebtn", id: "rateBtn", title: t("player.rate", ttsRate()), onclick: cycleRate }, `${ttsRate()}×`),
       el("button", { class: "iconbtn ratebtn", id: "sleepBtn", onclick: cycleSleep }),
-      el("button", { class: "iconbtn engbtn", id: "engBtn", onclick: toggleTtsPref }, ""),
       el("div", { class: "player-status", id: "playerStatus" }, ""),
       el("button", { class: "iconbtn", title: t("player.stop"), onclick: closePlayer }, icon("close"))),
   );
   paintSleep();
   updatePlayerBar();
-}
-
-// Park a transient message where the chunk counter sits; the next real
-// repaint (or the timer) takes the bar back.
-let statusFlash = 0;
-function flashStatus(msg) {
-  const s = $("#playerStatus");
-  if (!s) return;
-  s.textContent = msg;
-  clearTimeout(statusFlash);
-  statusFlash = setTimeout(updatePlayerBar, 2500);
 }
 
 function updatePlayerBar() {
@@ -1310,27 +866,9 @@ function updatePlayerBar() {
   else if (player.chunks.length && player.chunkIdx >= 0)
     label = t("player.chunk", player.chunkIdx + 1, player.chunks.length);
   $("#playerStatus").textContent = label;
-  // the engine button names the engine RUNNING; the title names the default.
-  // They differ exactly when a fallback is in effect (.fallback, accent)
-  const eb = $("#engBtn");
-  if (eb && !packOk) {
-    // only the online voice exists, so there is no choice to show: the button
-    // offers the download instead (see toggleTtsPref)
-    eb.textContent = t("player.engGet");
-    eb.title = t("player.engGetTitle");
-    eb.dataset.engine = "online";
-    eb.classList.remove("fallback");
-  } else if (eb) {
-    const active = useWasm() ? "offline" : "online";
-    const name = (e) => t(e === "offline" ? "player.engOffline" : "player.engOnline");
-    eb.textContent = name(active);
-    eb.dataset.engine = active;
-    eb.title = t("player.engine", name(ttsPref()));
-    eb.classList.toggle("fallback", active !== ttsPref());
-  }
 }
 
-// Where all three engines (chain, stream, offline) end up: the voice is at
+// Where both engines (chain, stream) end up: the voice is at
 // `off` in the chapter on screen. One place for what the reader does about it —
 // move the bookmark, mark the sentence, turn the page — so the engines can
 // only differ in HOW they find `off`, not in what they do with it.
@@ -1352,10 +890,9 @@ function reportOffset(off) {
 }
 
 // A reading always starts on the first character of a sentence — the one
-// holding the requested char — whichever engine plays it. The offline engine can
-// only start on a sentence (its units are sentences); the online ones used to
-// seek to the exact character, which began mid-word. The sentence is marked
-// and the bookmark moves from its first character on.
+// holding the requested char — whichever engine plays it: seeking to the exact
+// character would begin mid-word. The sentence is marked and the bookmark
+// moves from its first character on.
 //
 // A reading opened from the page on screen (🔊, Space) aligns FORWARD: if the
 // first visible char sits mid-sentence, the sentence starts above the screen,
@@ -1438,4 +975,4 @@ function setMediaSession() {
 }
 
 // debug handle for the remote inspector
-globalThis.dogearPlayer = { player, stream, wasm, useStream, useWasm, ttsPref };
+globalThis.dogearPlayer = { player, stream, useStream };

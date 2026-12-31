@@ -12,7 +12,6 @@
 //   state/settings.json     {data, updated_at}
 
 import { alignMarks, chunkChapter, ttsPrompt } from "../public/tts-core.mjs";
-import { PACK_NAMES } from "../public/vendor/wasmtts/pack-manifest.mjs";
 import { edgeSynthesize } from "./edge-tts.js";
 import { makeDav } from "./dav.js";
 
@@ -91,7 +90,6 @@ export default {
       if (path === "/api/bookmarks") return await handleBookmarks(request, env, url);
       if (path.startsWith("/api/upload/")) return await handleUpload(request, env, path);
       if (path === "/api/upload-cleanup") return await cleanupIncomplete(request, env);
-      if (path.startsWith("/api/wasmtts/")) return await serveWasmttsAsset(path, env);
       if (path.startsWith("/api/tts/")) return await handleTts(request, env, path);
       if (path.startsWith("/books/")) return await serveBook(request, env, path);
     } catch (err) {
@@ -448,7 +446,6 @@ async function handleTts(request, env, path) {
   try {
     ({ audio: bytes, sentences } = await edgeSynthesize(ttsPrompt(chunk.text)));
   } catch (err) {
-    // the player falls back to the offline engine on this status
     console.error(`tts ${id}/${file}/${chunkIdx}: ${err?.message ?? err}`);
     return json({ error: "tts failed" }, 502);
   }
@@ -461,36 +458,4 @@ async function handleTts(request, env, path) {
   const marks = alignMarks(chunk.text, sentences);
   if (marks) headers["x-tts-marks"] = JSON.stringify(marks);
   return new Response(bytes, { headers });
-}
-
-// ---------- offline TTS voice pack ----------
-
-// The Matcha model files live on a GitHub release whose download host sends no
-// CORS headers, so the page reads them through this same-origin allowlisted proxy.
-// WASMTTS_RELEASE (wrangler.jsonc vars) is this repo's own release, filled by
-// .github/workflows/voice-pack.yml from scripts/build-pack.mjs.
-const WASMTTS_FILES = new Set(PACK_NAMES);
-const ORT_WASM_RE = /^ort-\d+\.\d+\.\d+(?:[-.][\w.]+)?-wasm-simd-threaded\.wasm$/;
-
-async function serveWasmttsAsset(path, env) {
-  const name = path.slice("/api/wasmtts/".length);
-  if (!WASMTTS_FILES.has(name) && !ORT_WASM_RE.test(name)) return json({ error: "not found" }, 404);
-  if (!env.WASMTTS_RELEASE) return json({ error: "voice pack not configured" }, 404);
-  // cf: let Cloudflare's edge keep the pack (up to 512 MB a file), so after
-  // the first download the 76 MB model does not come from GitHub each time
-  const res = await fetch(env.WASMTTS_RELEASE + name, {
-    redirect: "follow",
-    cf: { cacheEverything: true, cacheTtl: 31536000 },
-  });
-  if (!res.ok) {
-    console.error(`wasmtts ${name}: upstream ${res.status}`);
-    return json({ error: `upstream ${res.status}` }, 502);
-  }
-  const headers = {
-    "content-type": name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream",
-    "cache-control": "public, max-age=31536000, immutable",
-  };
-  const len = res.headers.get("content-length");
-  if (len) headers["content-length"] = len;
-  return new Response(res.body, { headers });
 }

@@ -17,11 +17,8 @@ export const CHARS_PER_SEC = 4.5;
 export const CHUNK_CHARS = 280;
 export const FIRST_CHUNK_CHARS = 100;
 
-// Exported because wasm-tts.mjs splits the same text again, one sentence per
-// synthesis unit: two definitions of "what ends a sentence" would drift, and
-// the drift would show up as audio boundaries that disagree with chunk offsets.
-export const ENDERS = "。！？；\n";
-export const CLOSERS = "」』”’）)】";
+const ENDERS = "。！？；\n";
+const CLOSERS = "」』”’）)】";
 
 // A note marker, "[12]". Shown as a superscript and never spoken.
 export const NOTE_MARK = "\\[\\d{1,3}\\]";
@@ -117,11 +114,11 @@ function subSplit(text, a, b) {
 }
 
 // Start of the sentence containing raw index `i` in `text` — the same
-// ENDERS+CLOSERS walk chunkChapter (above) and wasm-tts's segments() run,
-// so "snap a reading to a sentence" can never disagree with where the
-// splitters cut. The player starts a new reading here: the requested char
-// is usually mid-sentence (a page opens wherever the previous one ended),
-// and audio must open on a sentence, not a fragment.
+// ENDERS+CLOSERS walk chunkChapter (above) runs, so "snap a reading to a
+// sentence" can never disagree with where the chunks are cut. The player starts
+// a new reading here: the requested char is usually mid-sentence (a page opens
+// wherever the previous one ended), and audio must open on a sentence, not a
+// fragment.
 export function sentenceStartFor(text, i) {
   let s = 0;
   for (let j = 0; j < text.length; j++) {

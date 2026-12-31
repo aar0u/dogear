@@ -709,10 +709,9 @@ dialog .field input { background: var(--bg); }
 }
 :root[data-bars] .playerbar { bottom: calc(3.9rem + env(safe-area-inset-bottom)); }
 .playerbar .iconbtn { min-height: 2.5rem; color: var(--fg); }
-/* the speed, the timer and the engine are words, not glyphs: status-text size */
-.playerbar :is(.ratebtn, .engbtn) { font-size: 0.85rem; color: var(--muted); }
-/* accent while the engine running is the fallback rather than the chosen default */
-.playerbar :is(.engbtn.fallback, .ratebtn.active) { color: var(--accent); }
+/* the speed and the timer are words, not glyphs: status-text size */
+.playerbar .ratebtn { font-size: 0.85rem; color: var(--muted); }
+.playerbar .ratebtn.active { color: var(--accent); }
 .player-status {
   flex: 0 1 auto;
   min-width: 4.5rem;
