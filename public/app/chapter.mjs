@@ -251,7 +251,7 @@ export function pageScroll(d) {
   lastPageTurn = now;
   noteUserScroll(); // pause the player's auto-follow, like a swipe
   if (d > 0 && chapterEndVisible()) return nav(1);
-  if (d < 0 && scrollY <= 2) return nav(-1, "end");
+  if (d < 0 && chapterStartVisible()) return nav(-1, "end");
   // Jumped to with no animation, so nothing glides to collide with the next input.
   scrollTo(0, Math.min(scrollEnd(), Math.max(0, pageTarget(d))));
 }
@@ -285,6 +285,13 @@ function pageTarget(d) {
     if (d < 0 && a < first && b > first + keep && b - n < first) start = b - n;
   }
   return GRID.band + start * p - top;
+}
+
+// Is the start of the chapter in the clear part of the window? Not just scroll 0:
+// paging back lands on the line grid, which can stop short of it. At scroll 0
+// the top bar may cover the heading, and there is nothing further up.
+function chapterStartVisible() {
+  return scrollY <= Math.max(0, GRID.band - overlayInsets().top) + 2;
 }
 
 // Is the end of the chapter in the clear part of the window?
