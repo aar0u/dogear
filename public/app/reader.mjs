@@ -8,7 +8,7 @@ import { nav, onScroll, openChapter } from "./chapter.mjs";
 import { onTap, onTouchEnd, onTouchStart, showTapZones } from "./input.mjs";
 import { leaveToShelf } from "./leave.mjs";
 import { syncMarks, toggleMarks } from "./marks.mjs";
-import { loadPlayer, noteUserScroll, playerMod, toggleAudio } from "./narration.mjs";
+import { loadPlayer, playerMod, toggleAudio } from "./narration.mjs";
 import { capped } from "./net.mjs";
 import {
   bookCacheName, offlineEnabled, offlineExplicit, persistStorage, toggleOffline, updateOfflineWindow,
@@ -232,9 +232,6 @@ function wireReaderEvents() {
   addEventListener("touchstart", onTouchStart, { passive: false });
   // not passive: onTouchEnd cancels the touchend of a tap on the text
   addEventListener("touchend", onTouchEnd, { passive: false });
-  // deliberate scrolling pauses the player's auto-follow for a few seconds
-  addEventListener("wheel", noteUserScroll, { passive: true });
-  addEventListener("touchmove", noteUserScroll, { passive: true });
   // preload the player module so the listen tap can call audio.play() inside
   // the gesture (iOS blocks playback started after an await)
   loadPlayer().catch(() => {});
@@ -258,8 +255,12 @@ function wireReaderEvents() {
   addEventListener("pageshow", (e) => { if (e.persisted) $("#leavenote")?.remove(); });
   // rotation / window resize re-derives the grid, which MOVES every page
   // boundary — so re-anchor on the tracked offset instead of keeping a
-  // scroll position that now means a different place in the text
+  // scroll position that now means a different place in the text. Height alone
+  // moves no text, and a phone's address bar changes it in mid-scroll
+  let width = innerWidth;
   addEventListener("resize", () => {
+    if (innerWidth === width) return;
+    width = innerWidth;
     clearTimeout(resizeTick);
     resizeTick = setTimeout(() => {
       applyGrid();

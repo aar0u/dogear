@@ -21,10 +21,3 @@ export function togglePlayPause() {
   if (playerMod) return playerMod.playPause();
   loadPlayer().then((m) => m.playPause()).catch(() => {});
 }
-
-// When the reader last moved the page by hand: the player's auto-follow holds
-// off for a few seconds after it.
-export let lastUserScroll = 0;
-export function noteUserScroll() {
-  lastUserScroll = Date.now();
-}

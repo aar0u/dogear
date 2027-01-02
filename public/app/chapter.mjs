@@ -4,7 +4,7 @@
 import { t } from "/i18n.js";
 import { NOTE_MARK } from "/tts-core.mjs";
 import { bookUrl, state } from "./book.mjs";
-import { noteUserScroll, playerMod } from "./narration.mjs";
+import { playerMod } from "./narration.mjs";
 import { updateOfflineWindow } from "./offline.mjs";
 import { flush, savePos, syncState } from "./position.mjs";
 import { applyGrid, GRID } from "./settings.mjs";
@@ -159,7 +159,12 @@ export let lastScrollEvent = 0;
 export function onScroll() {
   lastScrollEvent = Date.now();
   if (scrollTick) return;
-  scrollTick = setTimeout(() => { scrollTick = 0; updateChapterPct(); trackScroll(); }, 400);
+  scrollTick = setTimeout(() => {
+    scrollTick = 0;
+    updateChapterPct();
+    trackScroll();
+    playerMod?.paintReturn();
+  }, 400);
 }
 
 export function trackScroll() {
@@ -249,7 +254,6 @@ export function pageScroll(d) {
   const now = Date.now();
   if (now - lastPageTurn < 150) return;
   lastPageTurn = now;
-  noteUserScroll(); // pause the player's auto-follow, like a swipe
   if (d > 0 && chapterEndVisible()) return nav(1);
   if (d < 0 && chapterStartVisible()) return nav(-1, "end");
   // Jumped to with no animation, so nothing glides to collide with the next input.

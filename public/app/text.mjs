@@ -49,8 +49,9 @@ const charRect = (p, i) => textRanges(p, i, i + 1)[0].getBoundingClientRect();
 // The on-screen rect of the CHARACTER at char offset `offset` — page maths
 // must work on the character, not the paragraph: a novel paragraph spans
 // pages, and the paragraph's start edge would pin every offset inside it to
-// the paragraph's first page. Falls back to the paragraph rect at its start
-// (or when the Range yields nothing). data-off counts from the trimmed
+// the paragraph's first page. At the paragraph's start (or when the Range
+// yields nothing) it is the paragraph's first line, and before the first
+// paragraph it is the heading. data-off counts from the trimmed
 // line's first char, so in-paragraph offsets map onto its text exactly; an
 // offset inside a 段首 indent lands on the previous paragraph's tail rect,
 // adjacent at page granularity.
@@ -62,27 +63,45 @@ function offsetRect(offset) {
     if (Number(p.dataset.off) <= offset) target = p;
     else break;
   }
-  if (!target) return null;
+  if (!target) return $("#content .chapter-head").getBoundingClientRect();
   const i = offset - Number(target.dataset.off);
   if (i > 0) {
     const r = charRect(target, Math.min(i, target.textContent.length - 1));
     if (r.width || r.height) return r;
   }
-  return target.getBoundingClientRect();
+  const { left, top, width } = target.getBoundingClientRect();
+  return new DOMRect(left, top, width, GRID.pitch);
 }
 
-export function followScroll(offset) {
-  const c = $("#content");
-  if (!c) return;
+// Is the character at `offset` scrolled out of the window?
+export function isOffScreen(offset) {
+  const r = offsetRect(offset);
+  return !!r && (r.bottom <= 0 || r.top >= innerHeight);
+}
+
+// Bring the character at `offset` into the part of the window the overlays
+// leave clear, one line below its top, no animation. Absolute target, never
+// scrollBy: on-device tests showed iOS applies relative scrolls twice.
+export function showOffset(offset) {
   const r = offsetRect(offset);
   if (!r) return;
-  // The page scrolls freely, so what matters is whether the spoken character
-  // is in the part of the window the overlays leave clear. If not, put it one
-  // line below the top of that part, no animation. Absolute target, never
-  // scrollBy: on-device tests showed iOS applies relative scrolls twice.
   const { top, bottom } = overlayInsets();
   if (r.top >= top && r.bottom <= innerHeight - bottom) return;
   scrollTo(0, Math.min(scrollEnd(), Math.max(0, scrollY + r.top - top - GRID.pitch)));
+}
+
+// The voice moved from `from` (null: it just started in this chapter) to `to`.
+// The page turns only when the voice itself crosses to a line past the clear
+// part. A line the reader scrolled away was not crossed by the voice, so the
+// page stays where the reader put it until the voice is in the window again.
+export function followVoice(from, to) {
+  const r = offsetRect(to);
+  if (!r || r.bottom <= innerHeight - overlayInsets().bottom) return;
+  if (from !== null) {
+    const sameLine = r.top - offsetRect(from).top < GRID.pitch / 2;
+    if (sameLine || isOffScreen(from)) return;
+  }
+  showOffset(to);
 }
 
 // Paint the sentence the voice is on. NOT the CSS Custom Highlight API: on
@@ -166,7 +185,10 @@ export function pageStartOffset() {
 // doubled every restore, and a restore that lands long is saved as the new
 // position, so the bookmark walked forward on each open.
 export function restoreScroll(offset) {
-  requestAnimationFrame(() => {
+  // with the screen off a frame waits for the unlock, and would then undo the
+  // pages the voice has turned since
+  const soon = document.visibilityState === "hidden" ? (fn) => fn() : requestAnimationFrame;
+  soon(() => {
     if (offset === "end") return scrollTo(0, document.documentElement.scrollHeight);
     if (!offset) return scrollTo(0, 0);
     // the character's own line goes to the top of the reading band, so

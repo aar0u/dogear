@@ -22,9 +22,8 @@
 import { t } from "/i18n.js";
 import { state } from "/app/book.mjs";
 import { fetchChapter, openChapter, updateProgress } from "/app/chapter.mjs";
-import { lastUserScroll } from "/app/narration.mjs";
 import { flush, savePos } from "/app/position.mjs";
-import { followScroll, highlightSentence, pageStartOffset } from "/app/text.mjs";
+import { followVoice, highlightSentence, isOffScreen, pageStartOffset, showOffset } from "/app/text.mjs";
 import { $, el, icon } from "/app/ui.mjs";
 import * as ttsCore from "/tts-core.mjs";
 
@@ -51,6 +50,10 @@ export const player = {
 // little earlier — must not turn the page back or drag the bookmark backward;
 // one-shot, cleared on arrival and on any explicit ⏮/⏭.
 let startFloor = -1;
+
+// Where the voice was last reported, { ci, off }. Not state.off: while paused,
+// that one follows the page.
+let voiceAt = null;
 
 function ttsUrl(file, idx) {
   const v = state.manifest?.generatedAt ?? "0";
@@ -431,6 +434,10 @@ function skipParagraph(d) {
     if (to < 0 || to >= state.manifest.chapters.length) return closePlayer();
     off = 0;
   }
+  if (to === state.idx) {
+    voiceAt = { ci: to, off };
+    showOffset(off);
+  }
   const run = () => {
     const prev = skipPend;
     if (prev) prev.timer = setTimeout(skipPendClear, SKIP_GIVE_UP_MS);
@@ -498,6 +505,8 @@ export function closePlayer() {
     if (a) { a.pause(); a.removeAttribute("src"); }
   streamTeardown();
   highlightSentence(null); // pause keeps the mark; ✕ clears it
+  voiceAt = null;
+  paintReturn();
   $("#playerbar")?.remove();
   $("#audioBtn")?.classList.remove("active");
   flush();
@@ -851,6 +860,19 @@ function updatePlayerBar() {
   else if (player.chunks.length && player.chunkIdx >= 0)
     label = t("player.chunk", player.chunkIdx + 1, player.chunks.length);
   $("#playerStatus").textContent = label;
+  paintReturn();
+}
+
+// The way back to the voice, shown while it reads out of the reader's sight
+export function paintReturn() {
+  const away = player.playing && voiceAt?.ci === state.idx && isOffScreen(voiceAt.off);
+  if (!away) return void $("#toVoice")?.remove();
+  if ($(".jumpnote")) return; // already there, or a notice has the spot
+  document.body.append(el("button", {
+    id: "toVoice",
+    class: "jumpnote",
+    onclick: () => { showOffset(voiceAt.off); paintReturn(); },
+  }, t("player.return")));
 }
 
 // Where both engines (chain, stream) end up: the voice is at
@@ -861,6 +883,8 @@ function reportOffset(off) {
   // the voice has arrived at (or just past) the skip target: the next skip
   // steps from the real position again
   if (skipPend && player.chapIdx === skipPend.ci && off >= skipPend.off && off < skipPend.off + 400) skipPendClear();
+  const from = voiceAt?.ci === player.chapIdx ? voiceAt.off : null;
+  voiceAt = { ci: player.chapIdx, off };
   if (off === state.off) {
     // the position did not move, but a (re)started session has no wash yet
     if (!$("#ttsHl")) markSpoken(off);
@@ -870,8 +894,8 @@ function reportOffset(off) {
   updateProgress();
   savePos();
   markSpoken(off);
-  // follow the narration unless the user scrolled away recently
-  if (Date.now() - lastUserScroll > 5000) followScroll(off);
+  followVoice(from, off);
+  paintReturn();
 }
 
 // A reading always starts on the first character of a sentence — the one

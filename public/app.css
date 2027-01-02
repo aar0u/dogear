@@ -755,7 +755,7 @@ dialog .field input { background: var(--bg); }
 :root[data-bars]:has(.playerbar) .jumpnote { bottom: calc(7.7rem + env(safe-area-inset-bottom)); }
 .jumpnote-text { min-width: 0; overflow-wrap: anywhere; }
 .jumpnote .linklike { white-space: nowrap; }
-#leavenote { padding-right: 1rem; }
+#leavenote, #toVoice { padding-right: 1rem; }
 
 #settingsPanel, #kbdHelp {
   top: calc(3.6rem + env(safe-area-inset-top));

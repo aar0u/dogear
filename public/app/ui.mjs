@@ -55,6 +55,7 @@ export const panelHead = (title, onclose) => el("div", { class: "toc-head" }, el
 
 // a dismissable notice floating at the bottom of the reader
 export function showNote(text, ...actions) {
+  $("#toVoice")?.remove(); // same spot; the player puts it back afterwards
   const note = el("div", { class: "jumpnote" },
     el("span", { class: "jumpnote-text" }, text), ...actions, closeButton(() => note.remove()));
   document.body.append(note);
